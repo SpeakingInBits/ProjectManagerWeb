@@ -1,0 +1,166 @@
+@page "/areas"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IJSRuntime JS
+
+<PageTitle>Areas</PageTitle>
+
+<h1 class="mb-1">Areas</h1>
+<p class="text-body-secondary">Areas group your projects, such as Software, Car and Home.</p>
+
+@if (rows is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    @if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <ul class="list-group mb-3 col-lg-6">
+        @for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var index = i;
+            <li class="list-group-item d-flex align-items-center gap-2" @key="row.Id">
+                @if (renamingId == row.Id)
+                {
+                    <input class="form-control form-control-sm" @bind="renameText" @bind:event="oninput" aria-label="Area name" />
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => RenameAsync(row.Id)">Save</button>
+                    <button type="button" class="btn btn-sm btn-link" @onclick="() => renamingId = null">Cancel</button>
+                }
+                else
+                {
+                    <a class="flex-grow-1" href="projects?area=@row.Id">@row.Name</a>
+                    <span class="badge text-bg-secondary" title="Projects">@row.ProjectCount</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(index == 0)" aria-label="Move up" @onclick="() => MoveAsync(index, -1)">↑</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(index == rows.Count - 1)" aria-label="Move down" @onclick="() => MoveAsync(index, 1)">↓</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartRename(row)">Rename</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(row.ProjectCount > 0)"
+                            title="@(row.ProjectCount > 0 ? "Move or delete its projects first" : null)"
+                            @onclick="() => DeleteAsync(row)">Delete</button>
+                }
+            </li>
+        }
+    </ul>
+
+    <form class="d-flex gap-2 col-lg-6" @onsubmit="AddAsync">
+        <input class="form-control" placeholder="New area name" @bind="newName" @bind:event="oninput" aria-label="New area name" maxlength="100" />
+        <button type="submit" class="btn btn-primary" disabled="@string.IsNullOrWhiteSpace(newName)">Add</button>
+    </form>
+}
+
+@code {
+    private List<Row>? rows;
+    private string newName = "";
+    private int? renamingId;
+    private string renameText = "";
+    private string? error;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        rows = await db.Areas
+            .OrderBy(a => a.SortOrder).ThenBy(a => a.Name)
+            .Select(a => new Row(a.Id, a.Name, a.Projects.Count))
+            .ToListAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        var name = newName.Trim();
+        if (name.Length == 0 || !await IsNameFreeAsync(name, exceptId: null))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var nextOrder = (await db.Areas.MaxAsync(a => (int?)a.SortOrder) ?? 0) + 1;
+        db.Areas.Add(new Area { Name = name, SortOrder = nextOrder });
+        await db.SaveChangesAsync();
+
+        newName = "";
+        await LoadAsync();
+    }
+
+    private void StartRename(Row row)
+    {
+        error = null;
+        renamingId = row.Id;
+        renameText = row.Name;
+    }
+
+    private async Task RenameAsync(int id)
+    {
+        var name = renameText.Trim();
+        if (name.Length == 0 || !await IsNameFreeAsync(name, exceptId: id))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.Areas.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Name, name));
+
+        renamingId = null;
+        await LoadAsync();
+    }
+
+    private async Task MoveAsync(int index, int direction)
+    {
+        var order = rows!.Select(r => r.Id).ToList();
+        (order[index], order[index + direction]) = (order[index + direction], order[index]);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var areas = await db.Areas.ToDictionaryAsync(a => a.Id);
+        for (var i = 0; i < order.Count; i++)
+        {
+            areas[order[i]].SortOrder = i + 1;
+        }
+        await db.SaveChangesAsync();
+
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Row row)
+    {
+        error = null;
+        if (!await JS.ConfirmAsync($"Delete the area \"{row.Name}\"?"))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        if (await db.Projects.AnyAsync(p => p.AreaId == row.Id))
+        {
+            error = $"\"{row.Name}\" still has projects. Move or delete them first.";
+            return;
+        }
+
+        await db.Areas.Where(a => a.Id == row.Id).ExecuteDeleteAsync();
+        await LoadAsync();
+    }
+
+    private async Task<bool> IsNameFreeAsync(string name, int? exceptId)
+    {
+        if (name.Length > 100)
+        {
+            error = "Area names can be at most 100 characters.";
+            return false;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        if (await db.Areas.AnyAsync(a => a.Name == name && a.Id != exceptId))
+        {
+            error = $"There is already an area called \"{name}\".";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private sealed record Row(int Id, string Name, int ProjectCount);
+}

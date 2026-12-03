@@ -1,0 +1,14 @@
+@page "/access-denied"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+
+<PageTitle>Access denied</PageTitle>
+
+<h1>Access denied</h1>
+<p>
+    This is a personal site, and that GitHub account isn't on its allow-list.
+</p>
+<p class="text-body-secondary small">
+    Running your own copy? Add your numeric GitHub user ID to <code>GitHub:AllowedUserIds</code>
+    (see <code>docs/setup.md</code>).
+</p>

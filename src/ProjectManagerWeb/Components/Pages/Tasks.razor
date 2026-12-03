@@ -1,0 +1,87 @@
+@page "/tasks"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AppClock Clock
+@inject ProjectTaskService TaskService
+@inject NavigationManager Navigation
+
+<PageTitle>Tasks</PageTitle>
+
+<h1 class="mb-3">Tasks</h1>
+
+@if (tasks is null || areas is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Filter by area">
+            <button type="button" class="btn @(AreaId is null ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => SetArea(null)">All</button>
+            @foreach (var area in areas)
+            {
+                <button type="button" class="btn @(AreaId == area.Id ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => SetArea(area.Id)">@area.Name</button>
+            }
+        </div>
+
+        <div class="form-check ms-2">
+            <input class="form-check-input" type="checkbox" id="undated" @bind="includeUndated" @bind:after="LoadAsync" />
+            <label class="form-check-label" for="undated">Include tasks with no due date</label>
+        </div>
+    </div>
+
+    <p class="text-body-secondary small">
+        Open tasks from active and on-hold projects, soonest first. Add tasks from a project's page.
+    </p>
+
+    <TaskList Tasks="tasks" Today="today" ShowProject="true" EmptyText="No open tasks. Nice."
+              OnToggleComplete="ToggleCompleteAsync" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "area")]
+    private int? AreaId { get; set; }
+
+    private List<Area>? areas;
+    private List<ProjectTask>? tasks;
+    private bool includeUndated = true;
+    private DateOnly today;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        today = Clock.Today;
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        areas = await db.Areas.OrderBy(a => a.SortOrder).ThenBy(a => a.Name).AsNoTracking().ToListAsync();
+
+        var query = db.Tasks
+            .Where(t => t.CompletedAt == null)
+            .Where(t => t.Project!.Status == ProjectStatus.Active || t.Project!.Status == ProjectStatus.OnHold);
+
+        if (AreaId is { } areaId)
+        {
+            query = query.Where(t => t.Project!.AreaId == areaId);
+        }
+        if (!includeUndated)
+        {
+            query = query.Where(t => t.DueDate != null);
+        }
+
+        var results = await query
+            .Include(t => t.Project).ThenInclude(p => p!.Area)
+            .AsNoTracking()
+            .ToListAsync();
+
+        tasks = ProjectTaskService.InWorkOrder(results).ToList();
+    }
+
+    private void SetArea(int? areaId) =>
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("area", areaId));
+
+    private async Task ToggleCompleteAsync(ProjectTask task)
+    {
+        await TaskService.ToggleCompleteAsync(task.Id);
+        await LoadAsync();
+    }
+}

@@ -1,0 +1,31 @@
+<div class="col-6 col-md-3">
+    <div class="card h-100 @Css">
+        <div class="card-body">
+            <div class="display-6">@Value</div>
+            <div class="small text-body-secondary">
+                @if (Href is null)
+                {
+                    @Label
+                }
+                else
+                {
+                    <a href="@Href" class="link-secondary">@Label</a>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public int Value { get; set; }
+
+    [Parameter]
+    public string? Href { get; set; }
+
+    [Parameter]
+    public string? Css { get; set; }
+}
