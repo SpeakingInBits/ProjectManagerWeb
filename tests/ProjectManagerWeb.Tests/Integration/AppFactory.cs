@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,8 @@ using ProjectManagerWeb.Data;
 namespace ProjectManagerWeb.Tests.Integration;
 
 /// <summary>
-/// Runs the real app against a throwaway LocalDB database. Requests sign in through
+/// Runs the real app against a throwaway database (LocalDB, or the SQL Server named
+/// by the TEST_SQL_CONNECTION environment variable). Requests sign in through
 /// a test scheme instead of GitHub: send the X-Test-GitHub-Id header to act as
 /// that GitHub user ID; send nothing to be signed out. Everything else, including
 /// the GitHub challenge and the allow-list policy, is the app's own code.
@@ -23,13 +25,25 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const long AllowedUserId = 1001;
     public const long OtherUserId = 2002;
 
-    private readonly string _databaseName = $"ProjectManagerWeb_Tests_{Guid.NewGuid():N}";
+    /// <summary>
+    /// Environment variable with a SQL Server connection string (without a database name)
+    /// to test against instead of LocalDB. CI sets it to a SQL Server container.
+    /// </summary>
+    public const string SqlServerVariable = "TEST_SQL_CONNECTION";
+
+    private const string LocalDb = "Server=(localdb)\\MSSQLLocalDB;Trusted_Connection=True";
+
+    private readonly string _connectionString = new SqlConnectionStringBuilder(
+        Environment.GetEnvironmentVariable(SqlServerVariable) is { Length: > 0 } server ? server : LocalDb)
+    {
+        InitialCatalog = $"ProjectManagerWeb_Tests_{Guid.NewGuid():N}",
+        MultipleActiveResultSets = true,
+    }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Default",
-            $"Server=(localdb)\\MSSQLLocalDB;Database={_databaseName};Trusted_Connection=True;MultipleActiveResultSets=true");
+        builder.UseSetting("ConnectionStrings:Default", _connectionString);
         builder.UseSetting("GitHub:ClientId", "test-client-id");
         builder.UseSetting("GitHub:ClientSecret", "test-client-secret");
         builder.UseSetting("GitHub:AllowedUserIds:0", AllowedUserId.ToString());

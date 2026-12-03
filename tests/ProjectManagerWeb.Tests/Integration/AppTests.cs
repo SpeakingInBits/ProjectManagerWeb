@@ -5,7 +5,8 @@ namespace ProjectManagerWeb.Tests.Integration;
 
 /// <summary>
 /// End-to-end checks of sign-in rules and page rendering. Needs SQL Server LocalDB
-/// (installed with Visual Studio on Windows).
+/// (installed with Visual Studio on Windows), or a SQL Server named by the
+/// TEST_SQL_CONNECTION environment variable.
 /// </summary>
 [Trait("Category", "Integration")]
 public class AppTests(AppFactory factory) : IClassFixture<AppFactory>

@@ -79,7 +79,9 @@ dotnet test
 ```
 
 The integration tests start the real app against a temporary LocalDB database, which
-they delete when they finish.
+they delete when they finish. To use another SQL Server instead, set the
+`TEST_SQL_CONNECTION` environment variable to a connection string without a database
+name. CI does this with a SQL Server container (`.github/workflows/ci.yml`).
 
 ## Settings reference
 
