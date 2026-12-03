@@ -1,0 +1,77 @@
+@if (Tasks.Count == 0)
+{
+    <p class="text-body-secondary">@EmptyText</p>
+}
+else
+{
+    <ul class="list-group mb-3">
+        @foreach (var task in Tasks)
+        {
+            <li class="list-group-item d-flex align-items-start gap-2" @key="task.Id">
+                <input class="form-check-input mt-1 flex-shrink-0" type="checkbox"
+                       checked="@task.IsCompleted"
+                       aria-label="@(task.IsCompleted ? "Mark not done" : "Mark done")"
+                       @onchange="() => OnToggleComplete.InvokeAsync(task)" />
+
+                <div class="flex-grow-1">
+                    <div>
+                        <span class="@(task.IsCompleted ? "text-decoration-line-through text-body-secondary" : "")">@task.Title</span>
+                        @if (task.Priority == TaskPriority.High && !task.IsCompleted)
+                        {
+                            <span class="badge text-bg-danger-subtle text-danger-emphasis ms-1">High</span>
+                        }
+                    </div>
+                    @if (ShowProject && task.Project is not null)
+                    {
+                        <div class="small">
+                            <a href="projects/@task.ProjectId">@task.Project.Name</a>
+                            @if (task.Project.Area is not null)
+                            {
+                                <span class="text-body-secondary"> · @task.Project.Area.Name</span>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(task.Notes))
+                    {
+                        <div class="small text-body-secondary text-truncate" style="max-width: 60ch;">@task.Notes</div>
+                    }
+                </div>
+
+                <DueBadge Today="Today" DueDate="task.DueDate" IsCompleted="task.IsCompleted" />
+
+                @if (OnEdit.HasDelegate)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnEdit.InvokeAsync(task)">Edit</button>
+                }
+                @if (OnDelete.HasDelegate)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => OnDelete.InvokeAsync(task)">Delete</button>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ProjectTask> Tasks { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>Show each task's project (needs Project and Project.Area loaded).</summary>
+    [Parameter]
+    public bool ShowProject { get; set; }
+
+    [Parameter]
+    public string EmptyText { get; set; } = "Nothing here.";
+
+    [Parameter]
+    public EventCallback<ProjectTask> OnToggleComplete { get; set; }
+
+    [Parameter]
+    public EventCallback<ProjectTask> OnEdit { get; set; }
+
+    [Parameter]
+    public EventCallback<ProjectTask> OnDelete { get; set; }
+}

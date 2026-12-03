@@ -1,0 +1,20 @@
+<span class="badge @CssClass">@Label</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectStatus Status { get; set; }
+
+    private string Label => Status switch
+    {
+        ProjectStatus.OnHold => "On hold",
+        _ => Status.ToString(),
+    };
+
+    private string CssClass => Status switch
+    {
+        ProjectStatus.Active => "text-bg-primary",
+        ProjectStatus.OnHold => "text-bg-warning",
+        ProjectStatus.Completed => "text-bg-success",
+        _ => "text-bg-secondary",
+    };
+}

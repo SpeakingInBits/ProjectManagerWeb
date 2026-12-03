@@ -1,0 +1,138 @@
+@page "/projects/new"
+@page "/projects/{Id:int}/edit"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? "New project" : "Edit project")</PageTitle>
+
+<h1 class="mb-3">@(IsNew ? "New project" : "Edit project")</h1>
+
+@if (notFound)
+{
+    <p>That project doesn't exist. <a href="projects">Back to projects</a></p>
+}
+else if (form is null || areas is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    <EditForm Model="form" OnValidSubmit="SaveAsync" FormName="project-edit" class="col-lg-8">
+        <DataAnnotationsValidator />
+
+        <div class="mb-3">
+            <label class="form-label" for="name">Name</label>
+            <InputText id="name" class="form-control" @bind-Value="form.Name" />
+            <ValidationMessage For="() => form.Name" />
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+                <label class="form-label" for="area">Area</label>
+                <InputSelect id="area" class="form-select" @bind-Value="form.AreaId">
+                    <option value="0">Choose…</option>
+                    @foreach (var area in areas)
+                    {
+                        <option value="@area.Id">@area.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => form.AreaId" />
+            </div>
+            <div class="col-sm-6">
+                <label class="form-label" for="status">Status</label>
+                <InputSelect id="status" class="form-select" @bind-Value="form.Status">
+                    @foreach (var status in Enum.GetValues<ProjectStatus>())
+                    {
+                        <option value="@status">@(status == ProjectStatus.OnHold ? "On hold" : status.ToString())</option>
+                    }
+                </InputSelect>
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="github">GitHub repository <span class="text-body-secondary">(optional)</span></label>
+            <InputText id="github" class="form-control" placeholder="owner/repo or https://github.com/owner/repo" @bind-Value="form.GitHubRepository" />
+            <ValidationMessage For="() => form.GitHubRepository" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="description">Description</label>
+            <InputTextArea id="description" class="form-control" rows="4" @bind-Value="form.Description" />
+            <ValidationMessage For="() => form.Description" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@saving">Save</button>
+        <a class="btn btn-link" href="@(IsNew ? "projects" : $"projects/{Id}")">Cancel</a>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    /// <summary>Pre-selects the area when coming from a filtered project list.</summary>
+    [SupplyParameterFromQuery(Name = "area")]
+    private int? InitialAreaId { get; set; }
+
+    private bool IsNew => Id is null;
+
+    private ProjectForm? form;
+    private List<Area>? areas;
+    private bool notFound;
+    private bool saving;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        areas = await db.Areas.OrderBy(a => a.SortOrder).ThenBy(a => a.Name).AsNoTracking().ToListAsync();
+
+        if (IsNew)
+        {
+            form = new ProjectForm { AreaId = InitialAreaId ?? 0 };
+            return;
+        }
+
+        var project = await db.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == Id);
+        if (project is null)
+        {
+            notFound = true;
+            return;
+        }
+
+        form = ProjectForm.From(project);
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            Project? project;
+            if (IsNew)
+            {
+                project = new Project();
+                db.Projects.Add(project);
+            }
+            else
+            {
+                project = await db.Projects.FindAsync(Id);
+                if (project is null)
+                {
+                    notFound = true;
+                    return;
+                }
+            }
+
+            form!.ApplyTo(project);
+            await db.SaveChangesAsync();
+
+            Navigation.NavigateTo($"projects/{project.Id}");
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

@@ -1,0 +1,123 @@
+﻿@page "/"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AppClock Clock
+@inject ProjectTaskService TaskService
+
+<PageTitle>Dashboard</PageTitle>
+
+<h1 class="mb-4">Dashboard</h1>
+
+@if (summary is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <StatCard Label="Overdue" Value="summary.OverdueCount" Css="@(summary.OverdueCount > 0 ? "border-danger text-danger" : "")" />
+        <StatCard Label="Due in 7 days" Value="summary.DueSoonCount" />
+        <StatCard Label="Open tasks" Value="summary.OpenTaskCount" Href="tasks" />
+        <StatCard Label="Active projects" Value="summary.ActiveProjectCount" Href="projects" />
+    </div>
+
+    <div class="row g-4">
+        <section class="col-lg-7">
+            <h2 class="h5">Needs attention</h2>
+            <TaskList Tasks="summary.Attention" Today="today" ShowProject="true"
+                      EmptyText="Nothing overdue or due in the next 7 days."
+                      OnToggleComplete="ToggleComplete" />
+        </section>
+
+        <section class="col-lg-5">
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="h5">Active projects</h2>
+                <a class="small" href="projects/new">New project</a>
+            </div>
+
+            @if (summary.Projects.Count == 0)
+            {
+                <p class="text-body-secondary">No active projects yet. <a href="projects/new">Add your first one.</a></p>
+            }
+
+            @foreach (var area in summary.Projects.GroupBy(p => p.AreaName))
+            {
+                <h3 class="h6 text-body-secondary text-uppercase small mt-3">@area.Key</h3>
+                <ul class="list-group">
+                    @foreach (var project in area)
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                            <div>
+                                <a href="projects/@project.Id">@project.Name</a>
+                                @if (project.GitHubRepository is not null)
+                                {
+                                    <div class="small text-body-secondary">@project.GitHubRepository</div>
+                                }
+                            </div>
+                            <div class="text-nowrap">
+                                <DueBadge Today="today" DueDate="project.NextDue" />
+                                <span class="badge text-bg-secondary" title="Open tasks">@project.OpenTasks</span>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private DashboardSummary? summary;
+    private DateOnly today;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        today = Clock.Today;
+        var soon = today.AddDays(DueStatusCalculator.SoonWindowDays);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var attention = await db.Tasks
+            .Where(t => t.CompletedAt == null && t.DueDate != null && t.DueDate <= soon)
+            .Include(t => t.Project).ThenInclude(p => p!.Area)
+            .AsNoTracking()
+            .ToListAsync();
+
+        var projects = await db.Projects
+            .Where(p => p.Status == ProjectStatus.Active)
+            .OrderBy(p => p.Area!.SortOrder).ThenBy(p => p.Name)
+            .Select(p => new ProjectSummary(
+                p.Id,
+                p.Name,
+                p.Area!.Name,
+                p.GitHubOwner != null && p.GitHubRepo != null ? p.GitHubOwner + "/" + p.GitHubRepo : null,
+                p.Tasks.Count(t => t.CompletedAt == null),
+                p.Tasks.Where(t => t.CompletedAt == null && t.DueDate != null).Min(t => t.DueDate)))
+            .ToListAsync();
+
+        summary = new DashboardSummary(
+            OverdueCount: attention.Count(t => t.DueDate < today),
+            DueSoonCount: attention.Count(t => t.DueDate >= today),
+            OpenTaskCount: await db.Tasks.CountAsync(t => t.CompletedAt == null),
+            ActiveProjectCount: projects.Count,
+            Attention: ProjectTaskService.InWorkOrder(attention).ToList(),
+            Projects: projects);
+    }
+
+    private async Task ToggleComplete(ProjectTask task)
+    {
+        await TaskService.ToggleCompleteAsync(task.Id);
+        await LoadAsync();
+    }
+
+    private sealed record ProjectSummary(int Id, string Name, string AreaName, string? GitHubRepository, int OpenTasks, DateOnly? NextDue);
+
+    private sealed record DashboardSummary(
+        int OverdueCount,
+        int DueSoonCount,
+        int OpenTaskCount,
+        int ActiveProjectCount,
+        IReadOnlyList<ProjectTask> Attention,
+        IReadOnlyList<ProjectSummary> Projects);
+}

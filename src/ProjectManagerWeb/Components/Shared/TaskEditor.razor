@@ -1,0 +1,67 @@
+<div class="card mb-3">
+    <div class="card-body">
+        <h2 class="h6 card-title">@(Model.Id == 0 ? "New task" : "Edit task")</h2>
+
+        <EditForm Model="Model" OnValidSubmit="Save" FormName="task-editor">
+            <DataAnnotationsValidator />
+
+            <div class="mb-2">
+                <label class="form-label" for="task-title">Title</label>
+                <InputText id="task-title" class="form-control" @bind-Value="Model.Title" />
+                <ValidationMessage For="() => Model.Title" />
+            </div>
+
+            <div class="row g-2 mb-2">
+                <div class="col-sm-6">
+                    <label class="form-label" for="task-due">Due date</label>
+                    <InputDate id="task-due" class="form-control" @bind-Value="Model.DueDate" />
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label" for="task-priority">Priority</label>
+                    <InputSelect id="task-priority" class="form-select" @bind-Value="Model.Priority">
+                        @foreach (var priority in Enum.GetValues<TaskPriority>())
+                        {
+                            <option value="@priority">@priority</option>
+                        }
+                    </InputSelect>
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="task-notes">Notes</label>
+                <InputTextArea id="task-notes" class="form-control" rows="3" @bind-Value="Model.Notes" />
+                <ValidationMessage For="() => Model.Notes" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" disabled="@saving">Save</button>
+            <button type="button" class="btn btn-link" @onclick="OnCancel">Cancel</button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    /// <summary>A copy of the task to edit (or a new task with ProjectId set).</summary>
+    [Parameter, EditorRequired]
+    public ProjectTask Model { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<ProjectTask> OnSave { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private bool saving;
+
+    private async Task Save()
+    {
+        saving = true;
+        try
+        {
+            await OnSave.InvokeAsync(Model);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

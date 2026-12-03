@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      # The integration tests need SQL Server. LocalDB is Windows-only, so start a
+      # throwaway SQL Server container with a random password for this run.
+      - name: Start SQL Server
+        run: |
+          password="Ci-$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          docker run -d --name sql -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$password" -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+
+          for attempt in $(seq 1 60); do
+            if docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$password" -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server is ready."
+              echo "TEST_SQL_CONNECTION=Server=localhost,1433;User Id=sa;Password=$password;TrustServerCertificate=True" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "SQL Server did not start in time."
+          docker logs sql
+          exit 1
+
+      - name: Restore
+        run: dotnet restore ProjectManagerWeb.slnx
+
+      - name: Build
+        run: dotnet build ProjectManagerWeb.slnx --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test ProjectManagerWeb.slnx --no-build --configuration Release --logger "console;verbosity=normal"

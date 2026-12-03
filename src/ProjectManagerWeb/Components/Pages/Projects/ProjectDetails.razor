@@ -1,0 +1,164 @@
+@page "/projects/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AppClock Clock
+@inject ProjectTaskService TaskService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(project?.Name ?? "Project")</PageTitle>
+
+@if (notFound)
+{
+    <p>That project doesn't exist. <a href="projects">Back to projects</a></p>
+}
+else if (project is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+        <div>
+            <h1 class="mb-1">@project.Name</h1>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <a class="badge text-bg-light border text-decoration-none" href="projects?area=@project.AreaId">@project.Area?.Name</a>
+                <ProjectStatusBadge Status="project.Status" />
+                @if (project.GitHubUrl is not null)
+                {
+                    <a href="@project.GitHubUrl" target="_blank" rel="noopener">@project.GitHubOwner/@project.GitHubRepo</a>
+                }
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="projects/@project.Id/edit">Edit</a>
+            <button type="button" class="btn btn-outline-danger" @onclick="DeleteProjectAsync">Delete</button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(project.Description))
+    {
+        <p class="mt-3" style="white-space: pre-line;">@project.Description</p>
+    }
+
+    <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+        <h2 class="h5 mb-0">Tasks</h2>
+        @if (editing is null)
+        {
+            <button type="button" class="btn btn-sm btn-primary" @onclick="StartNewTask">Add task</button>
+        }
+    </div>
+
+    @if (editing is not null)
+    {
+        <TaskEditor Model="editing" OnSave="SaveTaskAsync" OnCancel="() => editing = null" />
+    }
+
+    <TaskList Tasks="openTasks" Today="today" EmptyText="No open tasks."
+              OnToggleComplete="ToggleCompleteAsync" OnEdit="StartEdit" OnDelete="DeleteTaskAsync" />
+
+    @if (completedTasks.Count > 0)
+    {
+        <button type="button" class="btn btn-link px-0" @onclick="() => showCompleted = !showCompleted">
+            @(showCompleted ? "Hide" : "Show") @completedTasks.Count completed
+        </button>
+
+        @if (showCompleted)
+        {
+            <TaskList Tasks="completedTasks" Today="today"
+                      OnToggleComplete="ToggleCompleteAsync" OnDelete="DeleteTaskAsync" />
+        }
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Project? project;
+    private List<ProjectTask> openTasks = [];
+    private List<ProjectTask> completedTasks = [];
+    private ProjectTask? editing;
+    private bool showCompleted;
+    private bool notFound;
+    private DateOnly today;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        today = Clock.Today;
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        project = await db.Projects
+            .Include(p => p.Area)
+            .Include(p => p.Tasks)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == Id);
+
+        notFound = project is null;
+        if (project is null)
+        {
+            return;
+        }
+
+        openTasks = ProjectTaskService.InWorkOrder(project.Tasks.Where(t => !t.IsCompleted)).ToList();
+        completedTasks = project.Tasks.Where(t => t.IsCompleted).OrderByDescending(t => t.CompletedAt).ToList();
+    }
+
+    private void StartNewTask() => editing = new ProjectTask { ProjectId = Id };
+
+    private void StartEdit(ProjectTask task) => editing = new ProjectTask
+    {
+        Id = task.Id,
+        ProjectId = task.ProjectId,
+        Title = task.Title,
+        Notes = task.Notes,
+        Priority = task.Priority,
+        DueDate = task.DueDate,
+    };
+
+    private async Task SaveTaskAsync(ProjectTask task)
+    {
+        await TaskService.SaveAsync(task);
+        editing = null;
+        await LoadAsync();
+    }
+
+    private async Task ToggleCompleteAsync(ProjectTask task)
+    {
+        await TaskService.ToggleCompleteAsync(task.Id);
+        await LoadAsync();
+    }
+
+    private async Task DeleteTaskAsync(ProjectTask task)
+    {
+        if (!await JS.ConfirmAsync($"Delete the task \"{task.Title}\"?"))
+        {
+            return;
+        }
+
+        await TaskService.DeleteAsync(task.Id);
+        if (editing?.Id == task.Id)
+        {
+            editing = null;
+        }
+        await LoadAsync();
+    }
+
+    private async Task DeleteProjectAsync()
+    {
+        var taskCount = openTasks.Count + completedTasks.Count;
+        var message = taskCount == 0
+            ? $"Delete the project \"{project!.Name}\"?"
+            : $"Delete the project \"{project!.Name}\" and its {taskCount} task(s)? This can't be undone.";
+
+        if (!await JS.ConfirmAsync(message))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.Projects.Where(p => p.Id == Id).ExecuteDeleteAsync();
+        Navigation.NavigateTo("projects");
+    }
+}

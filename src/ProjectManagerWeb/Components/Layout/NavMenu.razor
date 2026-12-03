@@ -1,0 +1,41 @@
+﻿<script type="module" src="@Assets["Components/Layout/NavMenu.razor.js"]"></script>
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">Project Manager</a>
+    </div>
+</div>
+
+<nav-menu>
+    <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+    <div class="nav-scrollable">
+        <AuthorizeView>
+            <nav class="nav flex-column">
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                        <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Dashboard
+                    </NavLink>
+                </div>
+
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="projects">
+                        <span class="bi bi-folder-fill-nav-menu" aria-hidden="true"></span> Projects
+                    </NavLink>
+                </div>
+
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="tasks">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Tasks
+                    </NavLink>
+                </div>
+
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="areas">
+                        <span class="bi bi-grid-fill-nav-menu" aria-hidden="true"></span> Areas
+                    </NavLink>
+                </div>
+            </nav>
+        </AuthorizeView>
+    </div>
+</nav-menu>

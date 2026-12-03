@@ -1,0 +1,25 @@
+@page "/signed-out"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+
+<PageTitle>Signed out</PageTitle>
+
+@if (Failed)
+{
+    <h1>Sign-in didn't finish</h1>
+    <p>GitHub didn't complete the sign-in, for example because it was cancelled.</p>
+}
+else
+{
+    <h1>You're signed out</h1>
+}
+
+<p>
+    @* Full page load: sign-in redirects to GitHub, which enhanced navigation can't follow. *@
+    <a class="btn btn-primary" href="account/login" data-enhance-nav="false">Sign in with GitHub</a>
+</p>
+
+@code {
+    [SupplyParameterFromQuery]
+    private bool Failed { get; set; }
+}
