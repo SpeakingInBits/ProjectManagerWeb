@@ -18,7 +18,7 @@ publicly for yourself.
 ## Roadmap
 
 1. **GitHub sync:** open issues and PRs per repo, via a read-only GitHub App installation, with data cached in the database.
-2. **Framework tracking and campaigns:** read target frameworks from each repo, flag out-of-support .NET versions, and create one upgrade task across many projects (e.g. ".NET 11 upgrade") with a progress view.
+2. **Framework tracking and campaigns:** read target frameworks from each repo, flag out-of-support .NET versions, and create one upgrade task across many projects (e.g. ".NET 11 upgrade") with a progress view. The same scan records where each project keeps its secrets (user-secrets, Key Vault, ...; never the values), with a manual override, so local-secrets projects can be moved to Key Vault through a campaign if there get to be many.
 3. **Azure:** App Service, Azure SQL, Key Vault and managed identity, deployed by GitHub Actions; later, webhooks.
 
 ## Getting started
