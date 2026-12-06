@@ -4,6 +4,9 @@
 @inject ProjectTaskService TaskService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject GitHubSyncService Sync
+@inject TimeProvider TimeProvider
+@inject Microsoft.Extensions.Options.IOptions<GitHubAppOptions> GitHubOptions
 
 <PageTitle>@(project?.Name ?? "Project")</PageTitle>
 
@@ -68,6 +71,91 @@ else
                       OnToggleComplete="ToggleCompleteAsync" OnDelete="DeleteTaskAsync" />
         }
     }
+
+    @if (project.HasGitHubRepo)
+    {
+        <section class="mt-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+                <h2 class="h5 mb-0">GitHub</h2>
+                <GitHubRefresher ProjectIds="new[] { project.Id }" OnRefreshed="LoadAsync" ShowButton="true" />
+            </div>
+
+            @if (!Sync.IsConfigured)
+            {
+                <p class="text-body-secondary">
+                    GitHub sync isn't set up, so issues and pull requests aren't shown.
+                    Add the GitHub App's private key as described in <code>docs/setup.md</code>.
+                </p>
+            }
+            else if (snapshot is null)
+            {
+                <p class="text-body-secondary">Not fetched yet.</p>
+            }
+            else
+            {
+                @if (snapshot.LastError is not null)
+                {
+                    <div class="alert alert-warning py-2" role="alert">
+                        @snapshot.LastError
+                        @if (snapshot.SyncedAt is not null)
+                        {
+                            <span class="small">(Showing data from @RelativeTime.Describe(snapshot.SyncedAt.Value, now).)</span>
+                        }
+                    </div>
+                }
+
+                @if (snapshot.SyncedAt is not null)
+                {
+                    <div class="d-flex flex-wrap gap-3 align-items-baseline mb-3">
+                        <a href="@project.GitHubUrl/issues" target="_blank" rel="noopener">@snapshot.OpenIssueCount open @(snapshot.OpenIssueCount == 1 ? "issue" : "issues")</a>
+                        <a href="@project.GitHubUrl/pulls" target="_blank" rel="noopener">@snapshot.OpenPullRequestCount open @(snapshot.OpenPullRequestCount == 1 ? "pull request" : "pull requests")</a>
+                        @if (snapshot.IsArchived)
+                        {
+                            <span class="badge text-bg-secondary">Archived on GitHub</span>
+                        }
+                        <span class="small text-body-secondary">
+                            @if (snapshot.PushedAt is not null)
+                            {
+                                <span>Last push @RelativeTime.Describe(snapshot.PushedAt.Value, now) · </span>
+                            }
+                            Synced @RelativeTime.Describe(snapshot.SyncedAt.Value, now)
+                        </span>
+                    </div>
+
+                    <h3 class="h6">Pull requests</h3>
+                    <PullRequestList Items="pullRequests" Now="now" StaleDays="GitHubOptions.Value.StalePullRequestDays" />
+
+                    <h3 class="h6">Issues</h3>
+                    @if (issues.Count == 0)
+                    {
+                        <p class="text-body-secondary">No open issues.</p>
+                    }
+                    else
+                    {
+                        <ul class="list-group mb-2">
+                            @foreach (var issue in issues)
+                            {
+                                <li class="list-group-item" @key="issue.Number">
+                                    <a href="@issue.Url" target="_blank" rel="noopener">@issue.Title</a>
+                                    <span class="text-body-secondary small">#@issue.Number</span>
+                                    <div class="small text-body-secondary">
+                                        @(issue.Author ?? "unknown") · updated @RelativeTime.Describe(issue.UpdatedAt, now)
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                        @if (snapshot.OpenIssueCount > issues.Count)
+                        {
+                            <p class="small">
+                                Showing the @issues.Count most recently updated.
+                                <a href="@project.GitHubUrl/issues" target="_blank" rel="noopener">See all @snapshot.OpenIssueCount on GitHub</a>
+                            </p>
+                        }
+                    }
+                }
+            }
+        </section>
+    }
 }
 
 @code {
@@ -75,6 +163,10 @@ else
     public int Id { get; set; }
 
     private Project? project;
+    private RepoSnapshot? snapshot;
+    private List<RepoItem> pullRequests = [];
+    private List<RepoItem> issues = [];
+    private DateTimeOffset now;
     private List<ProjectTask> openTasks = [];
     private List<ProjectTask> completedTasks = [];
     private ProjectTask? editing;
@@ -89,9 +181,12 @@ else
         today = Clock.Today;
         await using var db = await DbFactory.CreateDbContextAsync();
 
+        now = TimeProvider.GetUtcNow();
         project = await db.Projects
             .Include(p => p.Area)
             .Include(p => p.Tasks)
+            .Include(p => p.RepoSnapshot).ThenInclude(s => s!.Items)
+            .AsSplitQuery()
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == Id);
 
@@ -100,6 +195,12 @@ else
         {
             return;
         }
+
+        snapshot = project.RepoSnapshot;
+        pullRequests = snapshot?.Items.Where(i => i.Kind == RepoItemKind.PullRequest)
+            .OrderByDescending(i => i.ReviewRequestedFromOwner).ThenByDescending(i => i.UpdatedAt).ToList() ?? [];
+        issues = snapshot?.Items.Where(i => i.Kind == RepoItemKind.Issue)
+            .OrderByDescending(i => i.UpdatedAt).ToList() ?? [];
 
         openTasks = ProjectTaskService.InWorkOrder(project.Tasks.Where(t => !t.IsCompleted)).ToList();
         completedTasks = project.Tasks.Where(t => t.IsCompleted).OrderByDescending(t => t.CompletedAt).ToList();

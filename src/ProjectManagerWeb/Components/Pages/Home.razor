@@ -2,6 +2,9 @@
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject AppClock Clock
 @inject ProjectTaskService TaskService
+@inject GitHubSyncService Sync
+@inject TimeProvider TimeProvider
+@inject Microsoft.Extensions.Options.IOptions<GitHubAppOptions> GitHubOptions
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -50,7 +53,13 @@ else
                                 <a href="projects/@project.Id">@project.Name</a>
                                 @if (project.GitHubRepository is not null)
                                 {
-                                    <div class="small text-body-secondary">@project.GitHubRepository</div>
+                                    <div class="small text-body-secondary">
+                                        @project.GitHubRepository
+                                        @if (project.OpenIssues is not null)
+                                        {
+                                            <span> · @project.OpenIssues issues · @project.OpenPullRequests PRs</span>
+                                        }
+                                    </div>
                                 }
                             </div>
                             <div class="text-nowrap">
@@ -63,17 +72,77 @@ else
             }
         </section>
     </div>
+
+    @if (summary.GitHub is { } gitHub)
+    {
+        <section class="mt-5">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-3">
+                <h2 class="h5 mb-0">GitHub</h2>
+                <GitHubRefresher OnRefreshed="LoadAsync" ShowButton="true" />
+            </div>
+
+            @if (!Sync.IsConfigured)
+            {
+                <p class="text-body-secondary">
+                    @gitHub.LinkedCount @(gitHub.LinkedCount == 1 ? "project is" : "projects are") linked to GitHub, but GitHub sync isn't set up.
+                    Add the GitHub App's private key as described in <code>docs/setup.md</code>.
+                </p>
+            }
+            else
+            {
+                <div class="row g-3 mb-4">
+                    <StatCard Label="Waiting on your review" Value="gitHub.ReviewRequested.Count"
+                              Css="@(gitHub.ReviewRequested.Count > 0 ? "border-warning" : "")" />
+                    <StatCard Label="Open pull requests" Value="gitHub.OpenPullRequests" />
+                    <StatCard Label="Dependabot PRs" Value="gitHub.DependabotPullRequests" />
+                    <StatCard Label="Open issues" Value="gitHub.OpenIssues" />
+                </div>
+
+                @if (gitHub.Problems.Count > 0)
+                {
+                    <div class="alert alert-warning" role="alert">
+                        <div class="fw-semibold mb-1">Some repos couldn't be refreshed</div>
+                        <ul class="mb-0">
+                            @foreach (var problem in gitHub.Problems)
+                            {
+                                <li><a href="projects/@problem.ProjectId">@problem.ProjectName</a>: @problem.Error</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                <div class="row g-4">
+                    <div class="col-lg-6">
+                        <h3 class="h6">Waiting on your review</h3>
+                        <PullRequestList Items="gitHub.ReviewRequested" Now="now" ShowProject="true"
+                                         StaleDays="GitHubOptions.Value.StalePullRequestDays"
+                                         EmptyText="No pull requests are waiting on your review." />
+                    </div>
+                    <div class="col-lg-6">
+                        <h3 class="h6">Open longer than @GitHubOptions.Value.StalePullRequestDays days</h3>
+                        <PullRequestList Items="gitHub.LongOpen" Now="now" ShowProject="true"
+                                         StaleDays="GitHubOptions.Value.StalePullRequestDays"
+                                         EmptyText="No long-open pull requests." />
+                    </div>
+                </div>
+            }
+        </section>
+    }
 }
 
 @code {
+    private const int LongOpenShown = 10;
+
     private DashboardSummary? summary;
     private DateOnly today;
+    private DateTimeOffset now;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         today = Clock.Today;
+        now = TimeProvider.GetUtcNow();
         var soon = today.AddDays(DueStatusCalculator.SoonWindowDays);
 
         await using var db = await DbFactory.CreateDbContextAsync();
@@ -93,7 +162,9 @@ else
                 p.Area!.Name,
                 p.GitHubOwner != null && p.GitHubRepo != null ? p.GitHubOwner + "/" + p.GitHubRepo : null,
                 p.Tasks.Count(t => t.CompletedAt == null),
-                p.Tasks.Where(t => t.CompletedAt == null && t.DueDate != null).Min(t => t.DueDate)))
+                p.Tasks.Where(t => t.CompletedAt == null && t.DueDate != null).Min(t => t.DueDate),
+                p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenIssueCount : null,
+                p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenPullRequestCount : null))
             .ToListAsync();
 
         summary = new DashboardSummary(
@@ -102,7 +173,48 @@ else
             OpenTaskCount: await db.Tasks.CountAsync(t => t.CompletedAt == null),
             ActiveProjectCount: projects.Count,
             Attention: ProjectTaskService.InWorkOrder(attention).ToList(),
-            Projects: projects);
+            Projects: projects,
+            GitHub: await LoadGitHubAsync(db));
+    }
+
+    /// <summary>GitHub totals for active and on-hold projects; null when no project is linked.</summary>
+    private async Task<GitHubSummary?> LoadGitHubAsync(AppDbContext db)
+    {
+        var linked = db.Projects.Where(p => p.GitHubOwner != null && p.GitHubRepo != null
+            && (p.Status == ProjectStatus.Active || p.Status == ProjectStatus.OnHold));
+
+        var linkedCount = await linked.CountAsync();
+        if (linkedCount == 0)
+        {
+            return null;
+        }
+
+        var snapshots = linked.Where(p => p.RepoSnapshot != null).Select(p => p.RepoSnapshot!);
+        var pullRequests = snapshots.SelectMany(s => s.Items).Where(i => i.Kind == RepoItemKind.PullRequest);
+        var staleBefore = now.AddDays(-GitHubOptions.Value.StalePullRequestDays);
+
+        return new GitHubSummary(
+            LinkedCount: linkedCount,
+            OpenIssues: await snapshots.SumAsync(s => s.OpenIssueCount),
+            OpenPullRequests: await snapshots.SumAsync(s => s.OpenPullRequestCount),
+            DependabotPullRequests: await pullRequests.CountAsync(i => i.Author != null && i.Author.StartsWith("dependabot")),
+            ReviewRequested: await pullRequests
+                .Where(i => i.ReviewRequestedFromOwner)
+                .OrderBy(i => i.CreatedAt)
+                .Include(i => i.Snapshot).ThenInclude(s => s!.Project)
+                .AsNoTracking()
+                .ToListAsync(),
+            LongOpen: await pullRequests
+                .Where(i => i.CreatedAt < staleBefore && !i.IsDraft)
+                .OrderBy(i => i.CreatedAt)
+                .Take(LongOpenShown)
+                .Include(i => i.Snapshot).ThenInclude(s => s!.Project)
+                .AsNoTracking()
+                .ToListAsync(),
+            Problems: await snapshots
+                .Where(s => s.LastError != null)
+                .Select(s => new SyncProblem(s.ProjectId, s.Project!.Name, s.LastError!))
+                .ToListAsync());
     }
 
     private async Task ToggleComplete(ProjectTask task)
@@ -111,7 +223,26 @@ else
         await LoadAsync();
     }
 
-    private sealed record ProjectSummary(int Id, string Name, string AreaName, string? GitHubRepository, int OpenTasks, DateOnly? NextDue);
+    private sealed record ProjectSummary(
+        int Id,
+        string Name,
+        string AreaName,
+        string? GitHubRepository,
+        int OpenTasks,
+        DateOnly? NextDue,
+        int? OpenIssues,
+        int? OpenPullRequests);
+
+    private sealed record SyncProblem(int ProjectId, string ProjectName, string Error);
+
+    private sealed record GitHubSummary(
+        int LinkedCount,
+        int OpenIssues,
+        int OpenPullRequests,
+        int DependabotPullRequests,
+        IReadOnlyList<RepoItem> ReviewRequested,
+        IReadOnlyList<RepoItem> LongOpen,
+        IReadOnlyList<SyncProblem> Problems);
 
     private sealed record DashboardSummary(
         int OverdueCount,
@@ -119,5 +250,6 @@ else
         int OpenTaskCount,
         int ActiveProjectCount,
         IReadOnlyList<ProjectTask> Attention,
-        IReadOnlyList<ProjectSummary> Projects);
+        IReadOnlyList<ProjectSummary> Projects,
+        GitHubSummary? GitHub);
 }

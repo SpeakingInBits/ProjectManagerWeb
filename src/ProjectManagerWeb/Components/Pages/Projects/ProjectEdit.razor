@@ -125,8 +125,16 @@ else
                 }
             }
 
+            var previousRepo = (project.GitHubOwner, project.GitHubRepo);
             form!.ApplyTo(project);
             await db.SaveChangesAsync();
+
+            // Cached GitHub data belongs to the old repo; drop it so the new one is fetched.
+            if (!IsNew && !string.Equals($"{previousRepo.GitHubOwner}/{previousRepo.GitHubRepo}",
+                    $"{project.GitHubOwner}/{project.GitHubRepo}", StringComparison.OrdinalIgnoreCase))
+            {
+                await db.RepoSnapshots.Where(s => s.ProjectId == project.Id).ExecuteDeleteAsync();
+            }
 
             Navigation.NavigateTo($"projects/{project.Id}");
         }

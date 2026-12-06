@@ -1,0 +1,63 @@
+@if (Items.Count == 0)
+{
+    <p class="text-body-secondary">@EmptyText</p>
+}
+else
+{
+    <ul class="list-group mb-3">
+        @foreach (var pr in Items)
+        {
+            var daysOpen = RelativeTime.DaysBetween(pr.CreatedAt, Now);
+            <li class="list-group-item" @key="(pr.ProjectId, pr.Number)">
+                <div class="d-flex flex-wrap align-items-baseline gap-2">
+                    <a href="@pr.Url" target="_blank" rel="noopener">@pr.Title</a>
+                    <span class="text-body-secondary small">#@pr.Number</span>
+                    @if (pr.ReviewRequestedFromOwner)
+                    {
+                        <span class="badge text-bg-warning">Review requested</span>
+                    }
+                    @if (pr.IsDraft)
+                    {
+                        <span class="badge text-bg-secondary">Draft</span>
+                    }
+                    @if (pr.IsDependabot)
+                    {
+                        <span class="badge text-bg-info">Dependabot</span>
+                    }
+                    @if (daysOpen > StaleDays)
+                    {
+                        <span class="badge text-bg-danger-subtle text-danger-emphasis">Open @daysOpen days</span>
+                    }
+                </div>
+                <div class="small text-body-secondary">
+                    @if (ShowProject && pr.Snapshot?.Project is { } project)
+                    {
+                        <a href="projects/@project.Id">@project.Name</a>
+                        <span> · </span>
+                    }
+                    @(pr.Author ?? "unknown")
+                    <span> · opened @RelativeTime.Describe(pr.CreatedAt, Now)</span>
+                    <span> · updated @RelativeTime.Describe(pr.UpdatedAt, Now)</span>
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Pull requests to show (needs Snapshot.Project loaded when ShowProject).</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<RepoItem> Items { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    [Parameter, EditorRequired]
+    public int StaleDays { get; set; }
+
+    [Parameter]
+    public bool ShowProject { get; set; }
+
+    [Parameter]
+    public string EmptyText { get; set; } = "No open pull requests.";
+}

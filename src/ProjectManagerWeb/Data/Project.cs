@@ -42,6 +42,9 @@ public class Project
 
     public List<ProjectTask> Tasks { get; set; } = [];
 
+    /// <summary>Cached GitHub data for the linked repo, if it has been fetched.</summary>
+    public RepoSnapshot? RepoSnapshot { get; set; }
+
     public bool HasGitHubRepo => !string.IsNullOrEmpty(GitHubOwner) && !string.IsNullOrEmpty(GitHubRepo);
 
     public string? GitHubUrl => HasGitHubRepo ? $"https://github.com/{GitHubOwner}/{GitHubRepo}" : null;
