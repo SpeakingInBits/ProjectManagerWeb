@@ -57,7 +57,7 @@ else
                                         @project.GitHubRepository
                                         @if (project.OpenIssues is not null)
                                         {
-                                            <span> · @project.OpenIssues issues · @project.OpenPullRequests PRs</span>
+                                            <span> · @project.OpenIssues @(project.OpenIssues == 1 ? "issue" : "issues") · @project.OpenPullRequests @(project.OpenPullRequests == 1 ? "PR" : "PRs")</span>
                                         }
                                     </div>
                                 }
