@@ -31,7 +31,31 @@ public class RepoSnapshot
     /// <summary>Why the last attempt failed; null when it succeeded.</summary>
     public string? LastError { get; set; }
 
+    // Repo health. Null means "couldn't tell"; HealthNotes says why.
+
+    /// <summary>Rule types applying to the default branch, comma-separated ("" = none).</summary>
+    public string? BranchRules { get; set; }
+
+    public int? DependabotAlerts { get; set; }
+    public int? DependabotSevereAlerts { get; set; }
+    public int? SecretScanningAlerts { get; set; }
+    public int? CodeScanningAlerts { get; set; }
+
+    /// <summary>SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or NONE (no checks).</summary>
+    public string? CiState { get; set; }
+
+    public bool? HasWorkflows { get; set; }
+
+    /// <summary>Why parts of the health check couldn't be read, one per line.</summary>
+    public string? HealthNotes { get; set; }
+
     public List<RepoItem> Items { get; set; } = [];
+
+    public IReadOnlyList<string>? BranchRuleList =>
+        BranchRules is null ? null : BranchRules.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    public IReadOnlyList<string> HealthNoteList =>
+        HealthNotes?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
 }
 
 /// <summary>An open issue or pull request, as of the snapshot.</summary>

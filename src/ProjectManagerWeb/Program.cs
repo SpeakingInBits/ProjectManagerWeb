@@ -43,6 +43,7 @@ builder.Services.AddHttpClient(GitHubAppClient.HttpClientName, client =>
     client.Timeout = TimeSpan.FromSeconds(30);
 });
 builder.Services.AddSingleton<GitHubAppClient>();
+builder.Services.AddSingleton<RepoHealthReader>();
 builder.Services.AddSingleton<GitHubSyncService>();
 
 var app = builder.Build();

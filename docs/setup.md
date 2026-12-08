@@ -79,10 +79,14 @@ your review. Without it, everything else works and pages say sync isn't set up.
 
 1. **Permissions.** On the GitHub App's settings page, open **Permissions & events →
    Repository permissions** and set these to **Read-only**:
-   - **Issues** and **Pull requests**: used now.
-   - **Checks**, **Commit statuses**, **Dependabot alerts**, **Secret scanning alerts**,
-     **Code scanning alerts** and **Contents**: used by the repo health and scanning
-     phases. Adding them now saves approving the app's permissions again later.
+   - **Issues** and **Pull requests**: open issues and pull requests.
+   - **Checks** and **Commit statuses**: CI status of the default branch.
+   - **Contents**: whether the repo has workflow files (and, later, repo scanning).
+   - **Dependabot alerts**, **Secret scanning alerts** and **Code scanning alerts**:
+     open security alert counts.
+
+   Branch rules (rulesets) need only **Metadata**, which every app has. Anything the
+   app can't read shows as "unknown" with a note on the project page.
 
    Leave **Administration** at No access. The app never needs write access.
 2. **Private key.** Under **Private keys**, click **Generate a private key**. GitHub

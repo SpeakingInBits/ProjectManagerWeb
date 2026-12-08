@@ -122,6 +122,9 @@ else
                         </span>
                     </div>
 
+                    <h3 class="h6">Repo health</h3>
+                    <RepoHealthList Snapshot="snapshot" />
+
                     <h3 class="h6">Pull requests</h3>
                     <PullRequestList Items="pullRequests" Now="now" StaleDays="GitHubOptions.Value.StalePullRequestDays" />
 
