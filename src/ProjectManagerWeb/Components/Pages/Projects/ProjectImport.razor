@@ -42,7 +42,37 @@ else
 
     @foreach (var group in groups)
     {
-        <h2 class="h6 mt-4">@group.Account</h2>
+        var installation = group.Installation;
+        <h2 class="h6 mt-4">@installation.AccountLogin</h2>
+
+        @if (installation.MissingSyncPermissions.Count > 0)
+        {
+            <div class="alert alert-warning py-2 small" role="alert">
+                This installation hasn't granted <strong>@string.Join(" and ", installation.MissingSyncPermissions)</strong> (read-only),
+                so sync can't read issues or pull requests here. Set them in the app's
+                <strong>Permissions &amp; events</strong>, then accept the change for
+                @if (installation.SettingsUrl is not null)
+                {
+                    <span>@installation.AccountLogin on <a href="@installation.SettingsUrl" target="_blank" rel="noopener">its installation settings</a>.</span>
+                }
+                else
+                {
+                    <span>@(installation.AccountLogin).</span>
+                }
+            </div>
+        }
+
+        @if (group.Repos.Count == 0)
+        {
+            <p class="small text-body-secondary">
+                No repositories are available to the app on this account.
+                @if (installation.SettingsUrl is not null)
+                {
+                    <a href="@installation.SettingsUrl" target="_blank" rel="noopener">Choose repositories</a>
+                }
+            </p>
+        }
+
         <ul class="list-group mb-2">
             @foreach (var repo in group.Repos)
             {
@@ -133,10 +163,10 @@ else
             {
                 var repos = await GitHub.GetInstallationRepositoriesAsync(installation.Id);
                 loaded.Add(new RepoGroup(
-                    installation.AccountLogin,
+                    installation,
                     repos.OrderBy(r => r.IsArchived).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList()));
             }
-            groups = loaded.OrderBy(g => g.Account, StringComparer.OrdinalIgnoreCase).ToList();
+            groups = loaded.OrderBy(g => g.Installation.AccountLogin, StringComparer.OrdinalIgnoreCase).ToList();
         }
         catch (Exception ex) when (ex is GitHubSyncException or HttpRequestException or TaskCanceledException)
         {
@@ -190,5 +220,5 @@ else
         }
     }
 
-    private sealed record RepoGroup(string Account, List<GitHubRepository> Repos);
+    private sealed record RepoGroup(GitHubInstallation Installation, List<GitHubRepository> Repos);
 }

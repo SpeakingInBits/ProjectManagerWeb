@@ -175,4 +175,28 @@ public class GitHubSyncTests(AppFactory factory) : IClassFixture<AppFactory>
         Assert.Contains("Docs typo", details);
         Assert.Contains("1 open issue", details);
     }
+
+    [Fact]
+    public async Task Installations_report_granted_permissions_and_repos()
+    {
+        factory.GitHub.Repos["SpeakingInBits/ListedRepo"] = FakeGitHub.Repo(0, 0);
+        var gitHub = factory.Services.GetRequiredService<GitHubAppClient>();
+
+        var installation = Assert.Single(await gitHub.GetInstallationsAsync(refresh: true));
+        var repos = await gitHub.GetInstallationRepositoriesAsync(installation.Id);
+
+        Assert.Equal(FakeGitHub.InstallationOwner, installation.AccountLogin);
+        Assert.Empty(installation.MissingSyncPermissions);
+        Assert.Contains("/settings/installations/", installation.SettingsUrl);
+        Assert.Contains(repos, r => r.Owner == "SpeakingInBits" && r.Name == "ListedRepo" && r.Description == "Description of ListedRepo");
+    }
+
+    [Fact]
+    public void Installation_without_sync_permissions_names_what_is_missing()
+    {
+        var installation = new GitHubInstallation(5, "SpeakingInBits", "Organization", "selected",
+            new Dictionary<string, string> { ["metadata"] = "read", ["issues"] = "read" }, null);
+
+        Assert.Equal(["Pull requests"], installation.MissingSyncPermissions);
+    }
 }

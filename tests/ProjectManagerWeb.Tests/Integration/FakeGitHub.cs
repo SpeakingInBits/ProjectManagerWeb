@@ -50,6 +50,9 @@ public class FakeGitHub : HttpMessageHandler
                 {
                     ["id"] = InstallationId,
                     ["account"] = new JsonObject { ["login"] = InstallationOwner, ["type"] = "Organization" },
+                    ["repository_selection"] = "all",
+                    ["permissions"] = new JsonObject { ["metadata"] = "read", ["issues"] = "read", ["pull_requests"] = "read" },
+                    ["html_url"] = $"https://github.com/organizations/{InstallationOwner}/settings/installations/{InstallationId}",
                 })),
                 ("POST", "/app/installations/1/access_tokens") => Json(HttpStatusCode.Created, new JsonObject
                 {

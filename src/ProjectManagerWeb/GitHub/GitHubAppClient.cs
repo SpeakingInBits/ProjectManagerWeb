@@ -9,7 +9,22 @@ using Microsoft.Extensions.Options;
 
 namespace ProjectManagerWeb.GitHub;
 
-public sealed record GitHubInstallation(long Id, string AccountLogin, string AccountType);
+public sealed record GitHubInstallation(
+    long Id,
+    string AccountLogin,
+    string AccountType,
+    string RepositorySelection,
+    IReadOnlyDictionary<string, string> Permissions,
+    string? SettingsUrl)
+{
+    /// <summary>Repository permissions sync needs, by GitHub's permission name and display name.</summary>
+    public static readonly IReadOnlyList<(string Name, string Display)> SyncPermissions =
+        [("issues", "Issues"), ("pull_requests", "Pull requests")];
+
+    /// <summary>Sync permissions this installation hasn't granted (e.g. added to the app but not yet accepted).</summary>
+    public IReadOnlyList<string> MissingSyncPermissions =>
+        SyncPermissions.Where(p => !Permissions.ContainsKey(p.Name)).Select(p => p.Display).ToList();
+}
 
 public sealed record GitHubRepository(string Owner, string Name, string? Description, bool IsArchived, bool IsPrivate, DateTimeOffset? PushedAt);
 
@@ -60,7 +75,13 @@ public class GitHubAppClient(IHttpClientFactory httpClientFactory, IOptions<GitH
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateJwt());
         var response = await SendAsync<List<InstallationResponse>>(request, cancellationToken);
 
-        var items = response.Select(i => new GitHubInstallation(i.Id, i.Account.Login, i.Account.Type)).ToList();
+        var items = response.Select(i => new GitHubInstallation(
+            i.Id,
+            i.Account.Login,
+            i.Account.Type,
+            i.RepositorySelection ?? "",
+            i.Permissions ?? [],
+            i.HtmlUrl)).ToList();
         _installations = (items, timeProvider.GetUtcNow());
         return items;
     }
@@ -204,7 +225,12 @@ public class GitHubAppClient(IHttpClientFactory httpClientFactory, IOptions<GitH
 
     private sealed record AppResponse(string Slug, string Name, [property: JsonPropertyName("html_url")] string HtmlUrl);
 
-    private sealed record InstallationResponse(long Id, AccountResponse Account);
+    private sealed record InstallationResponse(
+        long Id,
+        AccountResponse Account,
+        [property: JsonPropertyName("repository_selection")] string? RepositorySelection,
+        Dictionary<string, string>? Permissions,
+        [property: JsonPropertyName("html_url")] string? HtmlUrl);
 
     private sealed record AccountResponse(string Login, string Type);
 
