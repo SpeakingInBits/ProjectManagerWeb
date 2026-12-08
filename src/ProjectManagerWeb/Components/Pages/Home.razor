@@ -5,6 +5,7 @@
 @inject GitHubSyncService Sync
 @inject TimeProvider TimeProvider
 @inject Microsoft.Extensions.Options.IOptions<GitHubAppOptions> GitHubOptions
+@inject DotNetReleaseService DotNetReleases
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -154,6 +155,56 @@ else
                     </div>
                 }
 
+                <h3 class="h6">Maintenance</h3>
+                <div class="row g-3 mb-3">
+                    <StatCard Label="On out-of-support .NET" Value="gitHub.OutOfSupport"
+                              Css="@(gitHub.OutOfSupport > 0 ? "border-danger text-danger" : "")" />
+                    <StatCard Label="@($".NET support ends within {FrameworkSupport.EndingSoonDays / 30} months")" Value="gitHub.EndingSoon"
+                              Css="@(gitHub.EndingSoon > 0 ? "border-warning" : "")" />
+                    <StatCard Label="Secrets only in user-secrets" Value="gitHub.LocalSecrets" />
+                    <StatCard Label="No Dependabot config" Value="gitHub.NoDependabot" />
+                </div>
+
+                @if (gitHub.FrameworkRows.Count > 0)
+                {
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Project</th>
+                                    <th>Target frameworks</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in gitHub.FrameworkRows)
+                                {
+                                    <tr @key="row.ProjectId">
+                                        <td class="text-nowrap"><a href="projects/@row.ProjectId">@row.ProjectName</a></td>
+                                        <td>
+                                            @foreach (var framework in row.Frameworks)
+                                            {
+                                                <span class="badge @FrameworkSupport.BadgeClass(framework.Status) me-1" title="@framework.Description">@framework.TargetFramework</span>
+                                            }
+                                            <span class="small text-body-secondary">@row.Frameworks.First(f => f.Status == row.Worst).Description</span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (gitHub.Stale.Count > 0)
+                {
+                    <p class="mb-1 small fw-semibold">Possibly stale</p>
+                    <ul class="small mb-4">
+                        @foreach (var stale in gitHub.Stale)
+                        {
+                            <li><a href="projects/@stale.ProjectId">@stale.ProjectName</a>: @stale.Reason</li>
+                        }
+                    </ul>
+                }
+
                 <div class="row g-4">
                     <div class="col-lg-6">
                         <h3 class="h6">Waiting on your review</h3>
@@ -252,6 +303,27 @@ else
             .OrderByDescending(r => r.Items.Max(i => i.Level))
             .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        // Maintenance, from the code scans: .NET support, secrets, Dependabot config, staleness.
+        var channels = await DotNetReleases.GetChannelsAsync();
+        var scanned = synced.Where(s => s.ScannedCommit != null).ToList();
+        var frameworkRows = scanned
+            .Select(s =>
+            {
+                var assessments = s.TargetFrameworkList.Select(t => FrameworkSupport.Assess(t, channels, today)).ToList();
+                return new FrameworkRow(s.ProjectId, s.Project!.Name, FrameworkSupport.Worst(assessments), assessments);
+            })
+            .Where(r => r.Worst is SupportStatus.OutOfSupport or SupportStatus.EndingSoon)
+            .OrderByDescending(r => r.Worst)
+            .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var staleDays = GitHubOptions.Value.StaleProjectDays;
+        var stale = synced
+            .Select(s => (s.ProjectId, s.Project!.Name, Reason: ProjectMaintenance.StaleReason(s.Project, s, now, staleDays)))
+            .Where(x => x.Reason is not null)
+            .Select(x => new StaleRow(x.ProjectId, x.Name, x.Reason!))
+            .OrderBy(x => x.ProjectName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         var pullRequests = snapshots.SelectMany(s => s.Items).Where(i => i.Kind == RepoItemKind.PullRequest);
         var staleBefore = now.AddDays(-GitHubOptions.Value.StalePullRequestDays);
 
@@ -281,7 +353,13 @@ else
             FailingCi: synced.Count(s => RepoHealthSummary.Ci(s).Level == HealthLevel.Problem),
             UnprotectedBranches: synced.Count(s => RepoHealthSummary.BranchProtection(s).Level == HealthLevel.Warning),
             NoCi: synced.Count(s => s.CiState == "NONE" && s.HasWorkflows == false),
-            HealthIssues: healthIssues);
+            HealthIssues: healthIssues,
+            OutOfSupport: frameworkRows.Count(r => r.Worst == SupportStatus.OutOfSupport),
+            EndingSoon: frameworkRows.Count(r => r.Worst == SupportStatus.EndingSoon),
+            LocalSecrets: synced.Count(s => ProjectMaintenance.Secrets(s.Project!, s)?.IsLocalOnly == true),
+            NoDependabot: scanned.Count(s => s.HasDependabotConfig == false),
+            FrameworkRows: frameworkRows,
+            Stale: stale);
     }
 
     private async Task ToggleComplete(ProjectTask task)
@@ -304,6 +382,10 @@ else
 
     private sealed record HealthRow(int ProjectId, string ProjectName, IReadOnlyList<HealthItem> Items);
 
+    private sealed record FrameworkRow(int ProjectId, string ProjectName, SupportStatus Worst, IReadOnlyList<FrameworkAssessment> Frameworks);
+
+    private sealed record StaleRow(int ProjectId, string ProjectName, string Reason);
+
     private sealed record GitHubSummary(
         int LinkedCount,
         int OpenIssues,
@@ -316,7 +398,13 @@ else
         int FailingCi,
         int UnprotectedBranches,
         int NoCi,
-        IReadOnlyList<HealthRow> HealthIssues);
+        IReadOnlyList<HealthRow> HealthIssues,
+        int OutOfSupport,
+        int EndingSoon,
+        int LocalSecrets,
+        int NoDependabot,
+        IReadOnlyList<FrameworkRow> FrameworkRows,
+        IReadOnlyList<StaleRow> Stale);
 
     private sealed record DashboardSummary(
         int OverdueCount,

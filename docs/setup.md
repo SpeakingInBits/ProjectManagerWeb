@@ -81,7 +81,8 @@ your review. Without it, everything else works and pages say sync isn't set up.
    Repository permissions** and set these to **Read-only**:
    - **Issues** and **Pull requests**: open issues and pull requests.
    - **Checks** and **Commit statuses**: CI status of the default branch.
-   - **Contents**: whether the repo has workflow files (and, later, repo scanning).
+   - **Contents**: whether the repo has workflow files, and the code scan (project files,
+     `global.json`, Dependabot config).
    - **Dependabot alerts**, **Secret scanning alerts** and **Code scanning alerts**:
      open security alert counts.
 
@@ -136,6 +137,7 @@ name. CI does this with a SQL Server container (`.github/workflows/ci.yml`).
 | `GitHub:PrivateKeyPath` | No | Instead of `PrivateKey`: path to the `.pem` file. |
 | `GitHub:RefreshAfterMinutes` | No | Refetch GitHub data older than this. Default `15`. |
 | `GitHub:StalePullRequestDays` | No | Flag pull requests open longer than this. Default `14`. |
+| `GitHub:StaleProjectDays` | No | Flag active projects with no pushes for this many days. Default `180`. |
 | `App:TimeZone` | No | Time zone for "today" and due dates, e.g. `America/Los_Angeles`. Empty means the server's zone (UTC on Azure). |
 | `Database:MigrateOnStartup` | No | Apply EF Core migrations at startup. Default `true`. |
 

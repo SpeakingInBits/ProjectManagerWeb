@@ -27,6 +27,9 @@ public class GitHubAppOptions
     /// <summary>Pull requests open longer than this are flagged.</summary>
     public int StalePullRequestDays { get; set; } = 14;
 
+    /// <summary>Active projects with no pushes for this many days are flagged as stale.</summary>
+    public int StaleProjectDays { get; set; } = 180;
+
     public bool SyncConfigured => !string.IsNullOrWhiteSpace(PrivateKey) || !string.IsNullOrWhiteSpace(PrivateKeyPath);
 
     /// <summary>The PEM text, from PrivateKey or PrivateKeyPath. Null when sync isn't configured.</summary>

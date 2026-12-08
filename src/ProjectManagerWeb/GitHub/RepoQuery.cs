@@ -31,6 +31,9 @@ public sealed record RepoData(
 {
     /// <summary>CI status from GraphQL; the REST health reader fills in the rest.</summary>
     public RepoHealthData Health { get; init; } = RepoHealthData.Empty;
+
+    /// <summary>SHA of the default branch's latest commit; a new one triggers a code scan.</summary>
+    public string? HeadCommit { get; init; }
 }
 
 /// <summary>Either the repo's data or the reason it couldn't be read.</summary>
@@ -75,7 +78,7 @@ public static class RepoQuery
               pushedAt
               defaultBranchRef {
                 name
-                target { ... on Commit { statusCheckRollup { state } } }
+                target { ... on Commit { oid statusCheckRollup { state } } }
               }
               workflows: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name } } }
               issues(states: OPEN, first: {{IssuesKept}}, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -163,6 +166,11 @@ public static class RepoQuery
             Items: items)
         {
             Health = ReadCi(repo, fieldErrorPaths),
+            HeadCommit = repo.TryGetProperty("defaultBranchRef", out var head) && head.ValueKind == JsonValueKind.Object
+                && head.TryGetProperty("target", out var commit) && commit.ValueKind == JsonValueKind.Object
+                && commit.TryGetProperty("oid", out var oid)
+                    ? oid.GetString()
+                    : null,
         };
     }
 

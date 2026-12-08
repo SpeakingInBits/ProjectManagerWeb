@@ -65,6 +65,8 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.Configure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = TestAuthHandler.SchemeName);
 
             services.AddHttpClient(GitHubAppClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => GitHub);
+            services.AddHttpClient(ProjectManagerWeb.Services.DotNetReleaseService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new FakeDotNetReleases());
         });
     }
 

@@ -2,6 +2,7 @@
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject AppClock Clock
 @inject NavigationManager Navigation
+@inject DotNetReleaseService DotNetReleases
 
 <PageTitle>Projects</PageTitle>
 
@@ -48,6 +49,7 @@ else
                         <th>Area</th>
                         <th>Status</th>
                         <th>GitHub</th>
+                        <th>Frameworks</th>
                         <th class="text-end">Issues</th>
                         <th class="text-end">PRs</th>
                         <th class="text-end">Open tasks</th>
@@ -65,6 +67,13 @@ else
                                 @if (row.GitHubOwner is not null && row.GitHubRepo is not null)
                                 {
                                     <a href="https://github.com/@row.GitHubOwner/@row.GitHubRepo" target="_blank" rel="noopener">@row.GitHubOwner/@row.GitHubRepo</a>
+                                }
+                            </td>
+                            <td>
+                                @foreach (var tfm in row.TargetFrameworks?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [])
+                                {
+                                    var assessment = FrameworkSupport.Assess(tfm, channels, today);
+                                    <span class="badge @FrameworkSupport.BadgeClass(assessment.Status) me-1" title="@assessment.Description">@tfm</span>
                                 }
                             </td>
                             <td class="text-end">@(row.OpenIssues?.ToString() ?? "")</td>
@@ -87,6 +96,7 @@ else
     private List<Row>? rows;
     private bool showClosed;
     private DateOnly today;
+    private IReadOnlyDictionary<string, DotNetChannel> channels = new Dictionary<string, DotNetChannel>();
 
     private string NewProjectHref => AreaId is null ? "projects/new" : $"projects/new?area={AreaId}";
 
@@ -95,6 +105,7 @@ else
     private async Task LoadAsync()
     {
         today = Clock.Today;
+        channels = await DotNetReleases.GetChannelsAsync();
         await using var db = await DbFactory.CreateDbContextAsync();
 
         areas = await db.Areas.OrderBy(a => a.SortOrder).ThenBy(a => a.Name).AsNoTracking().ToListAsync();
@@ -121,12 +132,13 @@ else
                 p.Tasks.Count(t => t.CompletedAt == null),
                 p.Tasks.Where(t => t.CompletedAt == null && t.DueDate != null).Min(t => t.DueDate),
                 p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenIssueCount : null,
-                p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenPullRequestCount : null))
+                p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenPullRequestCount : null,
+                p.RepoSnapshot != null ? p.RepoSnapshot.TargetFrameworks : null))
             .ToListAsync();
     }
 
     private void SetArea(int? areaId) =>
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("area", areaId));
 
-    private sealed record Row(int Id, string Name, string AreaName, ProjectStatus Status, string? GitHubOwner, string? GitHubRepo, int OpenTasks, DateOnly? NextDue, int? OpenIssues, int? OpenPullRequests);
+    private sealed record Row(int Id, string Name, string AreaName, ProjectStatus Status, string? GitHubOwner, string? GitHubRepo, int OpenTasks, DateOnly? NextDue, int? OpenIssues, int? OpenPullRequests, string? TargetFrameworks);
 }
