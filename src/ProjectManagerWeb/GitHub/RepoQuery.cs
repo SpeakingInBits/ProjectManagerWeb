@@ -27,7 +27,11 @@ public sealed record RepoData(
     string? DefaultBranch,
     DateTimeOffset? PushedAt,
     bool IsArchived,
-    IReadOnlyList<RepoItemData> Items);
+    IReadOnlyList<RepoItemData> Items)
+{
+    /// <summary>CI status from GraphQL; the REST health reader fills in the rest.</summary>
+    public RepoHealthData Health { get; init; } = RepoHealthData.Empty;
+}
 
 /// <summary>Either the repo's data or the reason it couldn't be read.</summary>
 public sealed record RepoResult(GitHubRepoReference Repo, RepoData? Data, string? Error);
@@ -69,7 +73,11 @@ public static class RepoQuery
             fragment repo on Repository {
               isArchived
               pushedAt
-              defaultBranchRef { name }
+              defaultBranchRef {
+                name
+                target { ... on Commit { statusCheckRollup { state } } }
+              }
+              workflows: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name } } }
               issues(states: OPEN, first: {{IssuesKept}}, orderBy: {field: UPDATED_AT, direction: DESC}) {
                 totalCount
                 nodes { number title url createdAt updatedAt author { login } }
@@ -97,7 +105,7 @@ public static class RepoQuery
         IReadOnlyCollection<long> ownerUserIds)
     {
         var root = response.RootElement;
-        var errorsByAlias = ReadErrors(root);
+        var (errorsByAlias, fieldErrors) = ReadErrors(root);
         root.TryGetProperty("data", out var data);
 
         var results = new List<RepoResult>(repos.Count);
@@ -108,7 +116,7 @@ public static class RepoQuery
                 && data.TryGetProperty(alias, out var repo)
                 && repo.ValueKind == JsonValueKind.Object)
             {
-                results.Add(new RepoResult(repos[i], ReadRepo(repo, ownerUserIds), null));
+                results.Add(new RepoResult(repos[i], ReadRepo(repo, ownerUserIds, fieldErrors.GetValueOrDefault(alias) ?? []), null));
                 continue;
             }
 
@@ -119,7 +127,7 @@ public static class RepoQuery
         return results;
     }
 
-    private static RepoData ReadRepo(JsonElement repo, IReadOnlyCollection<long> ownerUserIds)
+    private static RepoData ReadRepo(JsonElement repo, IReadOnlyCollection<long> ownerUserIds, IReadOnlyList<string> fieldErrorPaths)
     {
         var issues = repo.GetProperty("issues");
         var pulls = repo.GetProperty("pullRequests");
@@ -152,7 +160,54 @@ public static class RepoQuery
                 ? pushed.GetDateTimeOffset()
                 : null,
             IsArchived: repo.GetProperty("isArchived").GetBoolean(),
-            Items: items);
+            Items: items)
+        {
+            Health = ReadCi(repo, fieldErrorPaths),
+        };
+    }
+
+    /// <summary>
+    /// CI state of the default branch's head commit, and whether the repo has workflow
+    /// files. A field the app lacks permission for comes back null with an error; that
+    /// becomes "unknown" plus a note rather than "no CI".
+    /// </summary>
+    private static RepoHealthData ReadCi(JsonElement repo, IReadOnlyList<string> fieldErrorPaths)
+    {
+        var notes = new List<string>();
+
+        string? ciState;
+        if (fieldErrorPaths.Any(p => p.Contains("statusCheckRollup")))
+        {
+            ciState = null;
+            notes.Add("CI status couldn't be read: give the GitHub App read access to Checks and Commit statuses.");
+        }
+        else if (repo.TryGetProperty("defaultBranchRef", out var branch) && branch.ValueKind == JsonValueKind.Object
+            && branch.TryGetProperty("target", out var target) && target.ValueKind == JsonValueKind.Object)
+        {
+            ciState = target.TryGetProperty("statusCheckRollup", out var rollup) && rollup.ValueKind == JsonValueKind.Object
+                ? rollup.GetProperty("state").GetString()
+                : "NONE";
+        }
+        else
+        {
+            ciState = null; // no default branch (empty repo)
+        }
+
+        bool? hasWorkflows;
+        if (fieldErrorPaths.Any(p => p.Contains("workflows")))
+        {
+            hasWorkflows = null;
+            notes.Add("Workflow files couldn't be checked: give the GitHub App read access to Contents.");
+        }
+        else
+        {
+            hasWorkflows = repo.TryGetProperty("workflows", out var tree) && tree.ValueKind == JsonValueKind.Object
+                && tree.TryGetProperty("entries", out var entries)
+                && entries.EnumerateArray().Any(e => e.GetProperty("name").GetString() is { } name
+                    && (name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return new RepoHealthData { CiState = ciState, HasWorkflows = hasWorkflows, Notes = notes };
     }
 
     private static RepoItemData ReadItem(RepoItemKind kind, JsonElement node, bool isDraft, bool reviewRequested) => new(
@@ -169,19 +224,31 @@ public static class RepoQuery
         isDraft,
         reviewRequested);
 
-    private static Dictionary<string, string> ReadErrors(JsonElement root)
+    /// <summary>
+    /// Splits GraphQL errors into repo-level ones (the whole repo is null) and field-level
+    /// ones (e.g. one field the app lacks permission for), keyed by repo alias.
+    /// </summary>
+    private static (Dictionary<string, string> RepoErrors, Dictionary<string, List<string>> FieldErrors) ReadErrors(JsonElement root)
     {
         var errors = new Dictionary<string, string>();
+        var fieldErrors = new Dictionary<string, List<string>>();
         if (!root.TryGetProperty("errors", out var list) || list.ValueKind != JsonValueKind.Array)
         {
-            return errors;
+            return (errors, fieldErrors);
         }
 
         foreach (var error in list.EnumerateArray())
         {
-            var alias = error.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.Array && path.GetArrayLength() > 0
-                ? path[0].GetString() ?? ""
-                : "";
+            var hasPath = error.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.Array && path.GetArrayLength() > 0;
+            var alias = hasPath ? path[0].GetString() ?? "" : "";
+
+            if (hasPath && path.GetArrayLength() > 1)
+            {
+                var fieldPath = string.Join(".", path.EnumerateArray().Skip(1).Select(p => p.ToString()));
+                (fieldErrors.TryGetValue(alias, out var paths) ? paths : fieldErrors[alias] = []).Add(fieldPath);
+                continue;
+            }
+
             var type = error.TryGetProperty("type", out var t) ? t.GetString() : null;
             var message = error.TryGetProperty("message", out var m) ? m.GetString() : null;
 
@@ -193,7 +260,7 @@ public static class RepoQuery
             });
         }
 
-        return errors;
+        return (errors, fieldErrors);
     }
 
     /// <summary>Dependabot's PRs come from the "dependabot" bot account ("dependabot[bot]" in REST).</summary>

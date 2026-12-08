@@ -1,0 +1,40 @@
+@* Branch protection, security alerts and CI for one repo, plus notes on anything unreadable. *@
+<ul class="list-unstyled mb-2">
+    @foreach (var item in RepoHealthSummary.For(Snapshot))
+    {
+        <li class="mb-1" @key="item.Area">
+            <span class="badge @RepoHealthSummary.BadgeClass(item.Level) me-1">@Label(item.Level)</span>
+            <span>@item.Text</span>
+            @if (item.Detail is not null)
+            {
+                <span class="small text-body-secondary"> · @item.Detail</span>
+            }
+        </li>
+    }
+</ul>
+
+@if (Snapshot.HealthNoteList.Count > 0)
+{
+    <details class="small text-body-secondary mb-2">
+        <summary>Notes (@Snapshot.HealthNoteList.Count)</summary>
+        <ul class="mb-0">
+            @foreach (var note in Snapshot.HealthNoteList)
+            {
+                <li>@note</li>
+            }
+        </ul>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public RepoSnapshot Snapshot { get; set; } = default!;
+
+    private static string Label(HealthLevel level) => level switch
+    {
+        HealthLevel.Good => "OK",
+        HealthLevel.Warning => "Check",
+        HealthLevel.Problem => "Problem",
+        _ => "Unknown",
+    };
+}

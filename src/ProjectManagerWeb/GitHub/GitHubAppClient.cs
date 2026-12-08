@@ -33,6 +33,12 @@ public sealed record GitHubAppInfo(string Slug, string Name, string HtmlUrl)
     public string InstallUrl => $"https://github.com/apps/{Slug}/installations/new";
 }
 
+/// <summary>
+/// A REST response the caller interprets: 403 and 404 are normal answers for some
+/// endpoints (e.g. a feature that isn't enabled), so they are returned, not thrown.
+/// </summary>
+public sealed record RestResponse(HttpStatusCode Status, JsonDocument? Json, string? Message, string? NextPage);
+
 /// <summary>A GitHub call failed in a way the user can act on; the message says how.</summary>
 public class GitHubSyncException(string message, Exception? inner = null) : Exception(message, inner);
 
@@ -117,6 +123,68 @@ public class GitHubAppClient(IHttpClientFactory httpClientFactory, IOptions<GitH
             {
                 return repos;
             }
+        }
+    }
+
+    /// <summary>
+    /// GET with an installation token. Bad credentials and rate limits throw (they affect
+    /// every call); any other failure comes back as a status and GitHub's message.
+    /// </summary>
+    public async Task<RestResponse> GetRestAsync(long installationId, string pathAndQuery, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetInstallationTokenAsync(installationId, cancellationToken));
+
+        var client = httpClientFactory.CreateClient(HttpClientName);
+        using var response = await client.SendAsync(request, cancellationToken);
+
+        if (response.IsSuccessStatusCode)
+        {
+            var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            return new RestResponse(response.StatusCode, json, null, NextPageLink(response));
+        }
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var rateLimited = response.StatusCode is HttpStatusCode.TooManyRequests
+            || (response.StatusCode is HttpStatusCode.Forbidden && body.Contains("rate limit", StringComparison.OrdinalIgnoreCase));
+        if (response.StatusCode is HttpStatusCode.Unauthorized || rateLimited)
+        {
+            await ThrowIfFailedAsync(response, body, cancellationToken);
+        }
+
+        return new RestResponse(response.StatusCode, null, ReadMessage(body), null);
+    }
+
+    /// <summary>The rel="next" URL from GitHub's Link header, if there is another page.</summary>
+    private static string? NextPageLink(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Link", out var values))
+        {
+            return null;
+        }
+
+        foreach (var part in string.Join(",", values).Split(','))
+        {
+            var pieces = part.Split(';');
+            if (pieces.Length >= 2 && pieces[1].Trim() == "rel=\"next\"")
+            {
+                return pieces[0].Trim().TrimStart('<').TrimEnd('>');
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadMessage(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            return json.RootElement.TryGetProperty("message", out var message) ? message.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -208,7 +276,11 @@ public class GitHubAppClient(IHttpClientFactory httpClientFactory, IOptions<GitH
             return;
         }
 
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        await ThrowIfFailedAsync(response, await response.Content.ReadAsStringAsync(cancellationToken), cancellationToken);
+    }
+
+    private static Task ThrowIfFailedAsync(HttpResponseMessage response, string body, CancellationToken cancellationToken)
+    {
         var path = response.RequestMessage?.RequestUri?.AbsolutePath;
 
         throw response.StatusCode switch

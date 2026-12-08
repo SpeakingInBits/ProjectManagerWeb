@@ -91,6 +91,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             snapshot.HasKey(s => s.ProjectId);
             snapshot.Property(s => s.DefaultBranch).HasMaxLength(255);
             snapshot.Property(s => s.LastError).HasMaxLength(1000);
+            snapshot.Property(s => s.BranchRules).HasMaxLength(1000);
+            snapshot.Property(s => s.CiState).HasMaxLength(20);
+            snapshot.Property(s => s.HealthNotes).HasMaxLength(2000);
 
             snapshot.HasOne(s => s.Project)
                 .WithOne(p => p.RepoSnapshot)

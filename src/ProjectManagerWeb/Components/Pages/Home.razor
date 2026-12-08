@@ -111,6 +111,49 @@ else
                     </div>
                 }
 
+                <h3 class="h6">Repo health</h3>
+                <div class="row g-3 mb-3">
+                    <StatCard Label="Open security alerts" Value="gitHub.SecurityAlerts"
+                              Css="@(gitHub.SecurityAlerts > 0 ? "border-danger text-danger" : "")" />
+                    <StatCard Label="Failing CI" Value="gitHub.FailingCi"
+                              Css="@(gitHub.FailingCi > 0 ? "border-danger text-danger" : "")" />
+                    <StatCard Label="Default branch without a PR rule" Value="gitHub.UnprotectedBranches"
+                              Css="@(gitHub.UnprotectedBranches > 0 ? "border-warning" : "")" />
+                    <StatCard Label="Repos without CI" Value="gitHub.NoCi" />
+                </div>
+
+                @if (gitHub.HealthIssues.Count == 0)
+                {
+                    <p class="text-body-secondary">Every check passed on every synced repo.</p>
+                }
+                else
+                {
+                    <div class="table-responsive mb-4">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Repo</th>
+                                    <th>Needs a look</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in gitHub.HealthIssues)
+                                {
+                                    <tr @key="row.ProjectId">
+                                        <td class="text-nowrap"><a href="projects/@row.ProjectId">@row.ProjectName</a></td>
+                                        <td>
+                                            @foreach (var item in row.Items)
+                                            {
+                                                <span class="badge @RepoHealthSummary.BadgeClass(item.Level) me-1 mb-1 text-wrap text-start">@item.Text</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
                 <div class="row g-4">
                     <div class="col-lg-6">
                         <h3 class="h6">Waiting on your review</h3>
@@ -190,6 +233,25 @@ else
         }
 
         var snapshots = linked.Where(p => p.RepoSnapshot != null).Select(p => p.RepoSnapshot!);
+
+        // Few repos per person, so health is summarized in memory from the synced snapshots.
+        var synced = await db.RepoSnapshots
+            .Where(s => s.SyncedAt != null
+                && s.Project!.GitHubOwner != null && s.Project.GitHubRepo != null
+                && (s.Project.Status == ProjectStatus.Active || s.Project.Status == ProjectStatus.OnHold))
+            .Include(s => s.Project)
+            .AsNoTracking()
+            .ToListAsync();
+        var healthIssues = synced
+            .Select(s => new HealthRow(
+                s.ProjectId,
+                s.Project!.Name,
+                // Unknown counts too: a check that couldn't be read isn't a passing check.
+                RepoHealthSummary.For(s).Where(i => i.Level != HealthLevel.Good).ToList()))
+            .Where(r => r.Items.Count > 0)
+            .OrderByDescending(r => r.Items.Max(i => i.Level))
+            .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         var pullRequests = snapshots.SelectMany(s => s.Items).Where(i => i.Kind == RepoItemKind.PullRequest);
         var staleBefore = now.AddDays(-GitHubOptions.Value.StalePullRequestDays);
 
@@ -214,7 +276,12 @@ else
             Problems: await snapshots
                 .Where(s => s.LastError != null)
                 .Select(s => new SyncProblem(s.ProjectId, s.Project!.Name, s.LastError!))
-                .ToListAsync());
+                .ToListAsync(),
+            SecurityAlerts: synced.Sum(RepoHealthSummary.TotalAlerts),
+            FailingCi: synced.Count(s => RepoHealthSummary.Ci(s).Level == HealthLevel.Problem),
+            UnprotectedBranches: synced.Count(s => RepoHealthSummary.BranchProtection(s).Level == HealthLevel.Warning),
+            NoCi: synced.Count(s => s.CiState == "NONE" && s.HasWorkflows == false),
+            HealthIssues: healthIssues);
     }
 
     private async Task ToggleComplete(ProjectTask task)
@@ -235,6 +302,8 @@ else
 
     private sealed record SyncProblem(int ProjectId, string ProjectName, string Error);
 
+    private sealed record HealthRow(int ProjectId, string ProjectName, IReadOnlyList<HealthItem> Items);
+
     private sealed record GitHubSummary(
         int LinkedCount,
         int OpenIssues,
@@ -242,7 +311,12 @@ else
         int DependabotPullRequests,
         IReadOnlyList<RepoItem> ReviewRequested,
         IReadOnlyList<RepoItem> LongOpen,
-        IReadOnlyList<SyncProblem> Problems);
+        IReadOnlyList<SyncProblem> Problems,
+        int SecurityAlerts,
+        int FailingCi,
+        int UnprotectedBranches,
+        int NoCi,
+        IReadOnlyList<HealthRow> HealthIssues);
 
     private sealed record DashboardSummary(
         int OverdueCount,

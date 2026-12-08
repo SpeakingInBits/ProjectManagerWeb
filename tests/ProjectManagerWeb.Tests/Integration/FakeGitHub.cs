@@ -20,6 +20,12 @@ public class FakeGitHub : HttpMessageHandler
     /// <summary>GraphQL repository objects by "owner/name" (case-insensitive).</summary>
     public ConcurrentDictionary<string, JsonObject> Repos { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// REST responses for repo endpoints, by path and query (e.g.
+    /// "/repos/o/r/dependabot/alerts?state=open&amp;per_page=100"). Unlisted /repos paths get 404.
+    /// </summary>
+    public ConcurrentDictionary<string, RestReply> Rest { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public ConcurrentQueue<string> Requests { get; } = new();
 
     public int Count(string pathAndMethod) => Requests.Count(r => r == pathAndMethod);
@@ -88,6 +94,21 @@ public class FakeGitHub : HttpMessageHandler
             return Json(HttpStatusCode.OK, new JsonObject { ["total_count"] = repos.Count, ["repositories"] = repos });
         }
 
+        if (request.Method == HttpMethod.Get && path.StartsWith("/repos/"))
+        {
+            if (!Rest.TryGetValue(request.RequestUri.PathAndQuery, out var reply))
+            {
+                return Json(HttpStatusCode.NotFound, new JsonObject { ["message"] = "Not Found" });
+            }
+
+            var message = Json(reply.Status, reply.Body.DeepClone());
+            if (reply.NextPage is not null)
+            {
+                message.Headers.Add("Link", $"<https://api.github.com{reply.NextPage}>; rel=\"next\", <https://api.github.com{reply.NextPage}>; rel=\"last\"");
+            }
+            return message;
+        }
+
         if (request.Method == HttpMethod.Post && path == "/graphql")
         {
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
@@ -131,7 +152,11 @@ public class FakeGitHub : HttpMessageHandler
     };
 
     /// <summary>A repository object as GitHub's GraphQL API returns it for our query.</summary>
-    public static JsonObject Repo(int openIssues, int openPullRequests, params JsonObject[] items)
+    public static JsonObject Repo(int openIssues, int openPullRequests, params JsonObject[] items) =>
+        Repo(openIssues, openPullRequests, "SUCCESS", hasWorkflows: true, items);
+
+    /// <param name="ciState">The rollup state, or null for a commit with no checks.</param>
+    public static JsonObject Repo(int openIssues, int openPullRequests, string? ciState, bool hasWorkflows, params JsonObject[] items)
     {
         var issues = new JsonArray();
         var pulls = new JsonArray();
@@ -144,7 +169,17 @@ public class FakeGitHub : HttpMessageHandler
         {
             ["isArchived"] = false,
             ["pushedAt"] = "2026-12-01T10:00:00Z",
-            ["defaultBranchRef"] = new JsonObject { ["name"] = "main" },
+            ["defaultBranchRef"] = new JsonObject
+            {
+                ["name"] = "main",
+                ["target"] = new JsonObject
+                {
+                    ["statusCheckRollup"] = ciState is null ? null : new JsonObject { ["state"] = ciState },
+                },
+            },
+            ["workflows"] = hasWorkflows
+                ? new JsonObject { ["entries"] = new JsonArray(new JsonObject { ["name"] = "ci.yml" }) }
+                : null,
             ["issues"] = new JsonObject { ["totalCount"] = openIssues, ["nodes"] = issues },
             ["pullRequests"] = new JsonObject { ["totalCount"] = openPullRequests, ["nodes"] = pulls },
         };
@@ -177,4 +212,18 @@ public class FakeGitHub : HttpMessageHandler
                 : new JsonArray(new JsonObject { ["requestedReviewer"] = new JsonObject() }),
         },
     };
+
+    /// <summary>Dependabot alerts with the given severities, as the REST API lists them.</summary>
+    public static JsonArray DependabotAlerts(params string[] severities)
+    {
+        var alerts = new JsonArray();
+        foreach (var severity in severities)
+        {
+            alerts.Add(new JsonObject { ["state"] = "open", ["security_advisory"] = new JsonObject { ["severity"] = severity } });
+        }
+        return alerts;
+    }
 }
+
+/// <summary>A canned REST reply; NextPage (path and query) adds a rel="next" Link header.</summary>
+public sealed record RestReply(HttpStatusCode Status, JsonNode Body, string? NextPage = null);

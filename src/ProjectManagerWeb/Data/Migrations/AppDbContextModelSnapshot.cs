@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206021240_GitHubSync";
+    public override string LastMigrationId => "20261208042140_RepoHealth";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -220,9 +220,33 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("ProjectId")
                     .HasColumnType("int");
 
+                b.Property<string>("BranchRules")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("CiState")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<int?>("CodeScanningAlerts")
+                    .HasColumnType("int");
+
                 b.Property<string>("DefaultBranch")
                     .HasMaxLength(255)
                     .HasColumnType("nvarchar(255)");
+
+                b.Property<int?>("DependabotAlerts")
+                    .HasColumnType("int");
+
+                b.Property<int?>("DependabotSevereAlerts")
+                    .HasColumnType("int");
+
+                b.Property<bool?>("HasWorkflows")
+                    .HasColumnType("bit");
+
+                b.Property<string>("HealthNotes")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
 
                 b.Property<bool>("IsArchived")
                     .HasColumnType("bit");
@@ -242,6 +266,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("PushedAt")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<int?>("SecretScanningAlerts")
+                    .HasColumnType("int");
 
                 b.Property<DateTimeOffset?>("SyncedAt")
                     .HasColumnType("datetimeoffset");

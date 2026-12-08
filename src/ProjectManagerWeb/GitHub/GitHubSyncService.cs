@@ -14,6 +14,7 @@ namespace ProjectManagerWeb.GitHub;
 /// </summary>
 public class GitHubSyncService(
     GitHubAppClient gitHub,
+    RepoHealthReader healthReader,
     IDbContextFactory<AppDbContext> dbFactory,
     IOptionsMonitor<GitHubAuthOptions> authOptions,
     IOptions<GitHubAppOptions> appOptions,
@@ -140,6 +141,7 @@ public class GitHubSyncService(
                     var (query, variables) = RepoQuery.Build(repos);
                     using var response = await gitHub.GraphQLAsync(installation.Id, query, variables, cancellationToken);
                     results = RepoQuery.Parse(response, repos, ownerIds);
+                    results = await AddHealthAsync(installation.Id, results, cancellationToken);
                 }
                 catch (Exception ex) when (ex is GitHubSyncException or HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
                 {
@@ -167,6 +169,26 @@ public class GitHubSyncService(
         }
 
         return saved;
+    }
+
+    /// <summary>
+    /// Adds the REST-only health checks (branch rules, security alerts) to each repo
+    /// that was read, a few repos at a time.
+    /// </summary>
+    private async Task<IReadOnlyList<RepoResult>> AddHealthAsync(long installationId, IReadOnlyList<RepoResult> results, CancellationToken cancellationToken)
+    {
+        var withHealth = results.ToArray();
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, withHealth.Length).Where(i => withHealth[i].Data is not null),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (i, ct) =>
+            {
+                var result = withHealth[i];
+                var data = result.Data!;
+                var health = await healthReader.ReadAsync(installationId, result.Repo, data.DefaultBranch, data.Health, ct);
+                withHealth[i] = result with { Data = data with { Health = health } };
+            });
+        return withHealth;
     }
 
     /// <summary>
@@ -198,6 +220,14 @@ public class GitHubSyncService(
                     .SetProperty(s => s.DefaultBranch, data.DefaultBranch)
                     .SetProperty(s => s.PushedAt, data.PushedAt)
                     .SetProperty(s => s.IsArchived, data.IsArchived)
+                    .SetProperty(s => s.BranchRules, data.Health.BranchRules == null ? null : Truncate(string.Join(",", data.Health.BranchRules), 1000))
+                    .SetProperty(s => s.DependabotAlerts, data.Health.DependabotAlerts)
+                    .SetProperty(s => s.DependabotSevereAlerts, data.Health.DependabotSevereAlerts)
+                    .SetProperty(s => s.SecretScanningAlerts, data.Health.SecretScanningAlerts)
+                    .SetProperty(s => s.CodeScanningAlerts, data.Health.CodeScanningAlerts)
+                    .SetProperty(s => s.CiState, data.Health.CiState)
+                    .SetProperty(s => s.HasWorkflows, data.Health.HasWorkflows)
+                    .SetProperty(s => s.HealthNotes, data.Health.Notes.Count == 0 ? null : Truncate(string.Join("\n", data.Health.Notes), 2000))
                     .SetProperty(s => s.SyncedAt, fetchedAt)
                     .SetProperty(s => s.LastAttemptAt, timeProvider.GetUtcNow())
                     .SetProperty(s => s.LastError, (string?)null),

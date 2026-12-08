@@ -21,6 +21,14 @@ publicly for yourself.
 - **Dashboard:** pull requests waiting on your review, PRs open longer than 14 days, Dependabot PR count, and any repos that couldn't be refreshed.
 - **Import from GitHub:** create projects from the repos the app is installed on.
 
+## What works now (Phase 2, part 2)
+
+- **Repo health** for each linked repo, on its project page and summarized on the dashboard:
+  - **Branch protection:** which ruleset rules apply to the default branch (PR required, status checks, force pushes blocked, ...). Repos whose default branch has no PR rule are flagged. Classic branch protection isn't read.
+  - **Security alerts:** open Dependabot (with critical/high count), secret-scanning and code-scanning alerts.
+  - **CI:** whether checks pass on the default branch's latest commit, and whether the repo has any workflows.
+  - Anything that can't be read (a feature that's off, a missing permission) is shown as unknown with a note saying why, never as "all clear".
+
 ## Roadmap
 
 1. **GitHub sync and repo health.** Uses a read-only GitHub App installation and caches results in the database.
