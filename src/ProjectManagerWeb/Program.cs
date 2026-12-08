@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using ProjectManagerWeb.Auth;
 using ProjectManagerWeb.Components;
 using ProjectManagerWeb.Data;
+using ProjectManagerWeb.GitHub;
 using ProjectManagerWeb.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -26,6 +28,22 @@ builder.Services.Configure<AppOptions>(builder.Configuration.GetSection(AppOptio
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AppClock>();
 builder.Services.AddScoped<ProjectTaskService>();
+
+// GitHub sync (optional): reads repo data as the GitHub App. See docs/setup.md.
+builder.Services.AddOptions<GitHubAppOptions>()
+    .Bind(builder.Configuration.GetSection(GitHubAppOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<GitHubAppOptions>, GitHubAppOptionsValidator>();
+builder.Services.AddHttpClient(GitHubAppClient.HttpClientName, client =>
+{
+    client.BaseAddress = new Uri("https://api.github.com/");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectManagerWeb");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+    client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<GitHubAppClient>();
+builder.Services.AddSingleton<GitHubSyncService>();
 
 var app = builder.Build();
 

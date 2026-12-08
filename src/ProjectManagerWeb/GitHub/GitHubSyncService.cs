@@ -1,0 +1,296 @@
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using ProjectManagerWeb.Auth;
+using ProjectManagerWeb.Data;
+using ProjectManagerWeb.Domain;
+
+namespace ProjectManagerWeb.GitHub;
+
+/// <summary>
+/// Copies open issues and pull requests from GitHub into the database. Pages show the
+/// stored copy right away and ask for a refresh when it is older than
+/// GitHub:RefreshAfterMinutes.
+/// </summary>
+public class GitHubSyncService(
+    GitHubAppClient gitHub,
+    IDbContextFactory<AppDbContext> dbFactory,
+    IOptionsMonitor<GitHubAuthOptions> authOptions,
+    IOptions<GitHubAppOptions> appOptions,
+    TimeProvider timeProvider,
+    ILogger<GitHubSyncService> logger)
+{
+    /// <summary>After a failed attempt, wait this long before retrying automatically.</summary>
+    private static readonly TimeSpan RetryFailedAfter = TimeSpan.FromMinutes(2);
+
+    // One sync at a time per app instance, so overlapping page loads don't fetch twice.
+    // Correctness doesn't depend on this: SaveSnapshotAsync refuses older data anyway.
+    private readonly SemaphoreSlim _syncLock = new(1, 1);
+
+    public bool IsConfigured => gitHub.IsConfigured;
+
+    public TimeSpan RefreshAfter => TimeSpan.FromMinutes(appOptions.Value.RefreshAfterMinutes);
+
+    /// <summary>Refreshes the given linked projects (all linked projects when null) whose data is stale.</summary>
+    public async Task<int> SyncStaleAsync(IReadOnlyCollection<int>? projectIds = null, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+        {
+            return 0;
+        }
+
+        await _syncLock.WaitAsync(cancellationToken);
+        try
+        {
+            // Checked inside the lock: a sync that just finished may have refreshed them.
+            var stale = await FindStaleAsync(projectIds, cancellationToken);
+            return await SyncCoreAsync(stale, cancellationToken);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    /// <summary>Refreshes the given projects (all linked projects when null) now, however recent their data is.</summary>
+    public async Task<int> SyncNowAsync(IReadOnlyCollection<int>? projectIds, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+        {
+            return 0;
+        }
+
+        await _syncLock.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var query = db.Projects.Where(p => p.GitHubOwner != null && p.GitHubRepo != null);
+            if (projectIds is not null)
+            {
+                query = query.Where(p => projectIds.Contains(p.Id));
+            }
+
+            var projects = await query
+                .Select(p => new LinkedProject(p.Id, p.GitHubOwner!, p.GitHubRepo!))
+                .ToListAsync(cancellationToken);
+            return await SyncCoreAsync(projects, cancellationToken);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    private async Task<List<LinkedProject>> FindStaleAsync(IReadOnlyCollection<int>? projectIds, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var staleBefore = now - RefreshAfter;
+        var retryBefore = now - RetryFailedAfter;
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var query = db.Projects.Where(p => p.GitHubOwner != null && p.GitHubRepo != null);
+        if (projectIds is not null)
+        {
+            query = query.Where(p => projectIds.Contains(p.Id));
+        }
+
+        return await query
+            .Where(p => p.RepoSnapshot == null
+                || ((p.RepoSnapshot.SyncedAt == null || p.RepoSnapshot.SyncedAt < staleBefore)
+                    && (p.RepoSnapshot.LastAttemptAt == null || p.RepoSnapshot.LastAttemptAt < retryBefore)))
+            .Select(p => new LinkedProject(p.Id, p.GitHubOwner!, p.GitHubRepo!))
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task<int> SyncCoreAsync(IReadOnlyList<LinkedProject> projects, CancellationToken cancellationToken)
+    {
+        var saved = 0;
+        var ownerIds = authOptions.CurrentValue.AllowedUserIds;
+
+        foreach (var byOwner in projects.GroupBy(p => p.Owner, StringComparer.OrdinalIgnoreCase))
+        {
+            GitHubInstallation? installation;
+            try
+            {
+                installation = await gitHub.FindInstallationAsync(byOwner.Key, cancellationToken);
+            }
+            catch (GitHubSyncException ex)
+            {
+                await SaveErrorsAsync(byOwner, ex.Message, cancellationToken);
+                continue;
+            }
+
+            if (installation is null)
+            {
+                await SaveErrorsAsync(byOwner,
+                    $"The GitHub App isn't installed on {byOwner.Key}. Install it there (see docs/setup.md).",
+                    cancellationToken);
+                continue;
+            }
+
+            foreach (var batch in byOwner.Chunk(RepoQuery.BatchSize))
+            {
+                // Taken before the request: this is the age of the data we're about to get.
+                var fetchedAt = timeProvider.GetUtcNow();
+                var repos = batch.Select(p => new GitHubRepoReference(p.Owner, p.Repo)).ToList();
+
+                IReadOnlyList<RepoResult> results;
+                try
+                {
+                    var (query, variables) = RepoQuery.Build(repos);
+                    using var response = await gitHub.GraphQLAsync(installation.Id, query, variables, cancellationToken);
+                    results = RepoQuery.Parse(response, repos, ownerIds);
+                }
+                catch (Exception ex) when (ex is GitHubSyncException or HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+                {
+                    logger.LogWarning(ex, "GitHub sync failed for {Owner}.", byOwner.Key);
+                    var message = ex is GitHubSyncException ? ex.Message : "Couldn't read data from GitHub. It will be retried shortly.";
+                    await SaveErrorsAsync(batch, message, cancellationToken);
+                    continue;
+                }
+
+                for (var i = 0; i < batch.Length; i++)
+                {
+                    if (results[i].Data is { } data)
+                    {
+                        if (await SaveSnapshotAsync(batch[i].ProjectId, data, fetchedAt, cancellationToken))
+                        {
+                            saved++;
+                        }
+                    }
+                    else
+                    {
+                        await SaveErrorAsync(batch[i].ProjectId, results[i].Error!, fetchedAt, cancellationToken);
+                    }
+                }
+            }
+        }
+
+        return saved;
+    }
+
+    /// <summary>
+    /// Stores fetched data unless the stored data came from a fetch that started later.
+    /// The snapshot row is created first (empty) if needed, so every save goes through the
+    /// same conditional UPDATE. That UPDATE runs in a transaction, and its row lock also
+    /// covers replacing the items: a concurrent save waits for it, then re-checks against
+    /// the new SyncedAt. Returns false when the data was older (or the project is gone).
+    /// </summary>
+    public async Task<bool> SaveSnapshotAsync(int projectId, RepoData data, DateTimeOffset fetchedAt, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!await EnsureSnapshotRowAsync(db, projectId, cancellationToken))
+        {
+            return false;
+        }
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            var updated = await db.RepoSnapshots
+                .Where(s => s.ProjectId == projectId && (s.SyncedAt == null || s.SyncedAt < fetchedAt))
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(s => s.OpenIssueCount, data.OpenIssueCount)
+                    .SetProperty(s => s.OpenPullRequestCount, data.OpenPullRequestCount)
+                    .SetProperty(s => s.DefaultBranch, data.DefaultBranch)
+                    .SetProperty(s => s.PushedAt, data.PushedAt)
+                    .SetProperty(s => s.IsArchived, data.IsArchived)
+                    .SetProperty(s => s.SyncedAt, fetchedAt)
+                    .SetProperty(s => s.LastAttemptAt, timeProvider.GetUtcNow())
+                    .SetProperty(s => s.LastError, (string?)null),
+                    cancellationToken);
+
+            if (updated == 0)
+            {
+                // Data from a later fetch is already stored.
+                return false;
+            }
+
+            await db.RepoItems.Where(i => i.ProjectId == projectId).ExecuteDeleteAsync(cancellationToken);
+            db.RepoItems.AddRange(data.Items.Select(item => new RepoItem
+            {
+                ProjectId = projectId,
+                Kind = item.Kind,
+                Number = item.Number,
+                Title = Truncate(item.Title, 1000),
+                Url = Truncate(item.Url, 500),
+                Author = item.Author is null ? null : Truncate(item.Author, 100),
+                CreatedAt = item.CreatedAt,
+                UpdatedAt = item.UpdatedAt,
+                IsDraft = item.IsDraft,
+                ReviewRequestedFromOwner = item.ReviewRequestedFromOwner,
+            }));
+            await db.SaveChangesAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        });
+    }
+
+    /// <summary>Records a failed fetch without touching the last good data.</summary>
+    public async Task SaveErrorAsync(int projectId, string error, DateTimeOffset attemptedAt, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!await EnsureSnapshotRowAsync(db, projectId, cancellationToken))
+        {
+            return;
+        }
+
+        var message = Truncate(error, 1000);
+        await db.RepoSnapshots
+            .Where(s => s.ProjectId == projectId)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.LastAttemptAt, attemptedAt)
+                .SetProperty(s => s.LastError, message),
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes sure the project's snapshot row exists (empty until a fetch succeeds).
+    /// Returns false if the project no longer exists.
+    /// </summary>
+    private static async Task<bool> EnsureSnapshotRowAsync(AppDbContext db, int projectId, CancellationToken cancellationToken)
+    {
+        if (await db.RepoSnapshots.AnyAsync(s => s.ProjectId == projectId, cancellationToken))
+        {
+            return true;
+        }
+
+        db.RepoSnapshots.Add(new RepoSnapshot { ProjectId = projectId });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2627 or 2601 })
+        {
+            // A concurrent save created it first, which is all we needed.
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+        {
+            // Foreign key conflict: the project was deleted while we were fetching.
+            return false;
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private async Task SaveErrorsAsync(IEnumerable<LinkedProject> projects, string error, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        foreach (var project in projects)
+        {
+            await SaveErrorAsync(project.ProjectId, error, now, cancellationToken);
+        }
+    }
+
+    private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];
+
+    private sealed record LinkedProject(int ProjectId, string Owner, string Repo);
+}

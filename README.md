@@ -15,6 +15,12 @@ publicly for yourself.
 - **Areas:** add, rename, reorder and delete.
 - **Sign-in:** GitHub only, limited to an allow-list of numeric GitHub user IDs.
 
+## What works now (Phase 2, part 1)
+
+- **GitHub sync** (optional): open issues and pull requests for linked projects, read through a read-only GitHub App and cached in the database. Pages show the cached copy immediately and refresh it in the background when it's older than 15 minutes.
+- **Dashboard:** pull requests waiting on your review, PRs open longer than 14 days, Dependabot PR count, and any repos that couldn't be refreshed.
+- **Import from GitHub:** create projects from the repos the app is installed on.
+
 ## Roadmap
 
 1. **GitHub sync and repo health.** Uses a read-only GitHub App installation and caches results in the database.

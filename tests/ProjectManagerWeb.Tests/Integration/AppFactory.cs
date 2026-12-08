@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ProjectManagerWeb.Data;
+using ProjectManagerWeb.GitHub;
 
 namespace ProjectManagerWeb.Tests.Integration;
 
@@ -40,6 +42,9 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
         MultipleActiveResultSets = true,
     }.ConnectionString;
 
+    /// <summary>The fake api.github.com every GitHub call goes to.</summary>
+    public FakeGitHub GitHub { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -47,6 +52,10 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("GitHub:ClientId", "test-client-id");
         builder.UseSetting("GitHub:ClientSecret", "test-client-secret");
         builder.UseSetting("GitHub:AllowedUserIds:0", AllowedUserId.ToString());
+        using (var key = RSA.Create(2048))
+        {
+            builder.UseSetting("GitHub:PrivateKey", key.ExportRSAPrivateKeyPem());
+        }
 
         builder.ConfigureTestServices(services =>
         {
@@ -54,6 +63,8 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // Authenticate with the test scheme; challenges still go to GitHub and
             // forbids still go to the cookie handler's access-denied page.
             services.Configure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = TestAuthHandler.SchemeName);
+
+            services.AddHttpClient(GitHubAppClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => GitHub);
         });
     }
 

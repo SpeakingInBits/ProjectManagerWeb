@@ -1,0 +1,224 @@
+@page "/projects/import"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject GitHubAppClient GitHub
+@inject GitHubSyncService Sync
+@inject NavigationManager Navigation
+@inject ILogger<ProjectImport> Logger
+
+<PageTitle>Import from GitHub</PageTitle>
+
+<h1 class="mb-1">Import from GitHub</h1>
+<p class="text-body-secondary">
+    Creates a project for each repo you pick, linked to that repo. Only repos the GitHub App is installed on are listed.
+</p>
+
+@if (!GitHub.IsConfigured)
+{
+    <div class="alert alert-info" role="alert">
+        GitHub sync isn't set up yet. Add the GitHub App's private key as described in <code>docs/setup.md</code>, then come back here.
+    </div>
+}
+else if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+else if (groups is null || areas is null)
+{
+    <p><em>Loading repos from GitHub…</em></p>
+}
+else
+{
+    @if (app is not null)
+    {
+        <p class="small">
+            Missing an account or repo? <a href="@app.InstallUrl" target="_blank" rel="noopener">Install @app.Name on it, or change which repos it can see</a>, then reload this page.
+        </p>
+    }
+
+    @if (groups.Count == 0)
+    {
+        <p>The app isn't installed on any account yet.</p>
+    }
+
+    @foreach (var group in groups)
+    {
+        var installation = group.Installation;
+        <h2 class="h6 mt-4">@installation.AccountLogin</h2>
+
+        @if (installation.MissingSyncPermissions.Count > 0)
+        {
+            <div class="alert alert-warning py-2 small" role="alert">
+                This installation hasn't granted <strong>@string.Join(" and ", installation.MissingSyncPermissions)</strong> (read-only),
+                so sync can't read issues or pull requests here. Set them in the app's
+                <strong>Permissions &amp; events</strong>, then accept the change for
+                @if (installation.SettingsUrl is not null)
+                {
+                    <span>@installation.AccountLogin on <a href="@installation.SettingsUrl" target="_blank" rel="noopener">its installation settings</a>.</span>
+                }
+                else
+                {
+                    <span>@(installation.AccountLogin).</span>
+                }
+            </div>
+        }
+
+        @if (group.Repos.Count == 0)
+        {
+            <p class="small text-body-secondary">
+                No repositories are available to the app on this account.
+                @if (installation.SettingsUrl is not null)
+                {
+                    <a href="@installation.SettingsUrl" target="_blank" rel="noopener">Choose repositories</a>
+                }
+            </p>
+        }
+
+        <ul class="list-group mb-2">
+            @foreach (var repo in group.Repos)
+            {
+                var key = Key(repo);
+                var linked = linkedRepos.Contains(key);
+                <li class="list-group-item d-flex align-items-start gap-2" @key="key">
+                    <input class="form-check-input mt-1" type="checkbox" id="repo-@key"
+                           disabled="@linked" checked="@(linked || selected.Contains(key))"
+                           @onchange="e => Toggle(key, (bool)e.Value!)" />
+                    <label class="form-check-label flex-grow-1" for="repo-@key">
+                        <span class="fw-semibold">@repo.Name</span>
+                        @if (repo.IsPrivate)
+                        {
+                            <span class="badge text-bg-light border ms-1">Private</span>
+                        }
+                        @if (repo.IsArchived)
+                        {
+                            <span class="badge text-bg-secondary ms-1">Archived</span>
+                        }
+                        @if (linked)
+                        {
+                            <span class="badge text-bg-success ms-1">Already a project</span>
+                        }
+                        @if (!string.IsNullOrEmpty(repo.Description))
+                        {
+                            <div class="small text-body-secondary">@repo.Description</div>
+                        }
+                    </label>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (groups.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-end mt-3">
+            <div>
+                <label class="form-label" for="area">Add to area</label>
+                <select id="area" class="form-select" @bind="areaId">
+                    @foreach (var area in areas)
+                    {
+                        <option value="@area.Id">@area.Name</option>
+                    }
+                </select>
+            </div>
+            <button type="button" class="btn btn-primary" disabled="@(selected.Count == 0 || importing)" @onclick="ImportAsync">
+                Import @selected.Count @(selected.Count == 1 ? "repo" : "repos")
+            </button>
+        </div>
+    }
+}
+
+@code {
+    private List<Area>? areas;
+    private List<RepoGroup>? groups;
+    private GitHubAppInfo? app;
+    private readonly HashSet<string> linkedRepos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> selected = new(StringComparer.OrdinalIgnoreCase);
+    private int areaId;
+    private bool importing;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Load only once interactive, so GitHub isn't called twice (prerender + interactive).
+        if (!GitHub.IsConfigured || !RendererInfo.IsInteractive)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        areas = await db.Areas.OrderBy(a => a.SortOrder).ThenBy(a => a.Name).AsNoTracking().ToListAsync();
+        areaId = areas.FirstOrDefault(a => a.Name == "Software")?.Id ?? areas.FirstOrDefault()?.Id ?? 0;
+
+        foreach (var linked in await db.Projects
+                     .Where(p => p.GitHubOwner != null && p.GitHubRepo != null)
+                     .Select(p => p.GitHubOwner + "/" + p.GitHubRepo)
+                     .ToListAsync())
+        {
+            linkedRepos.Add(linked);
+        }
+
+        try
+        {
+            app = await GitHub.GetAppAsync();
+            var loaded = new List<RepoGroup>();
+            foreach (var installation in await GitHub.GetInstallationsAsync(refresh: true))
+            {
+                var repos = await GitHub.GetInstallationRepositoriesAsync(installation.Id);
+                loaded.Add(new RepoGroup(
+                    installation,
+                    repos.OrderBy(r => r.IsArchived).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList()));
+            }
+            groups = loaded.OrderBy(g => g.Installation.AccountLogin, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex) when (ex is GitHubSyncException or HttpRequestException or TaskCanceledException)
+        {
+            Logger.LogWarning(ex, "Couldn't list repos from GitHub.");
+            error = ex is GitHubSyncException ? ex.Message : "Couldn't reach GitHub. Try again in a moment.";
+        }
+    }
+
+    private static string Key(GitHubRepository repo) => $"{repo.Owner}/{repo.Name}";
+
+    private void Toggle(string key, bool isChecked)
+    {
+        if (isChecked)
+        {
+            selected.Add(key);
+        }
+        else
+        {
+            selected.Remove(key);
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        importing = true;
+        try
+        {
+            var repos = groups!.SelectMany(g => g.Repos).Where(r => selected.Contains(Key(r)) && !linkedRepos.Contains(Key(r))).ToList();
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var projects = repos.Select(r => new Project
+            {
+                Name = r.Name,
+                AreaId = areaId,
+                Description = string.IsNullOrWhiteSpace(r.Description) ? null : r.Description.Trim(),
+                GitHubOwner = r.Owner,
+                GitHubRepo = r.Name,
+                Status = r.IsArchived ? ProjectStatus.Archived : ProjectStatus.Active,
+            }).ToList();
+
+            db.Projects.AddRange(projects);
+            await db.SaveChangesAsync();
+
+            // Fetch their issues and PRs now so the project pages aren't empty.
+            await Sync.SyncNowAsync(projects.Select(p => p.Id).ToList());
+            Navigation.NavigateTo("projects");
+        }
+        finally
+        {
+            importing = false;
+        }
+    }
+
+    private sealed record RepoGroup(GitHubInstallation Installation, List<GitHubRepository> Repos);
+}

@@ -1,0 +1,94 @@
+@implements IDisposable
+@inject GitHubSyncService Sync
+@inject ILogger<GitHubRefresher> Logger
+
+@if (Sync.IsConfigured)
+{
+    <span class="small text-body-secondary">
+        @if (refreshing)
+        {
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            <span role="status">Refreshing GitHub data…</span>
+        }
+        else if (ShowButton)
+        {
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="RefreshNowAsync">Refresh from GitHub</button>
+        }
+    </span>
+}
+
+@code {
+    /// <summary>Projects to refresh; null means every linked project.</summary>
+    [Parameter]
+    public IReadOnlyCollection<int>? ProjectIds { get; set; }
+
+    /// <summary>Called after a refresh so the page can reload what it shows.</summary>
+    [Parameter]
+    public EventCallback OnRefreshed { get; set; }
+
+    [Parameter]
+    public bool ShowButton { get; set; }
+
+    private readonly CancellationTokenSource cancellation = new();
+    private bool refreshing;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Pages render the stored copy first; stale data is refreshed in the background.
+        if (firstRender && Sync.IsConfigured)
+        {
+            await RunAsync(force: false);
+        }
+    }
+
+    private Task RefreshNowAsync() => RunAsync(force: true);
+
+    private async Task RunAsync(bool force)
+    {
+        if (refreshing)
+        {
+            return;
+        }
+
+        refreshing = true;
+        StateHasChanged();
+        try
+        {
+            if (force)
+            {
+                await Sync.SyncNowAsync(ProjectIds, cancellation.Token);
+            }
+            else
+            {
+                await Sync.SyncStaleAsync(ProjectIds, cancellation.Token);
+            }
+
+            await OnRefreshed.InvokeAsync();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The user left the page.
+            return;
+        }
+        catch (Exception ex)
+        {
+            // Sync records GitHub problems on each project; this is for anything unexpected.
+            Logger.LogError(ex, "GitHub refresh failed.");
+        }
+        finally
+        {
+            refreshing = false;
+        }
+
+        if (!cancellation.IsCancellationRequested)
+        {
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        cancellation.Cancel();
+        cancellation.Dispose();
+    }
+}

@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203033625_InitialCreate";
+    public override string LastMigrationId => "20261206021240_GitHubSync";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -162,6 +162,95 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Tasks");
             });
 
+        modelBuilder.Entity("ProjectManagerWeb.Data.RepoItem", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<string>("Author")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsDraft")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<int>("Number")
+                    .HasColumnType("int");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("int");
+
+                b.Property<bool>("ReviewRequestedFromOwner")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProjectId", "Kind", "Number")
+                    .IsUnique();
+
+                b.ToTable("RepoItems");
+            });
+
+        modelBuilder.Entity("ProjectManagerWeb.Data.RepoSnapshot", b =>
+            {
+                b.Property<int>("ProjectId")
+                    .HasColumnType("int");
+
+                b.Property<string>("DefaultBranch")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("LastAttemptAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<int>("OpenIssueCount")
+                    .HasColumnType("int");
+
+                b.Property<int>("OpenPullRequestCount")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("PushedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("SyncedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("ProjectId");
+
+                b.ToTable("RepoSnapshots");
+            });
+
         modelBuilder.Entity("ProjectManagerWeb.Data.Project", b =>
             {
                 b.HasOne("ProjectManagerWeb.Data.Area", "Area")
@@ -184,6 +273,28 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Project");
             });
 
+        modelBuilder.Entity("ProjectManagerWeb.Data.RepoItem", b =>
+            {
+                b.HasOne("ProjectManagerWeb.Data.RepoSnapshot", "Snapshot")
+                    .WithMany("Items")
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Snapshot");
+            });
+
+        modelBuilder.Entity("ProjectManagerWeb.Data.RepoSnapshot", b =>
+            {
+                b.HasOne("ProjectManagerWeb.Data.Project", "Project")
+                    .WithOne("RepoSnapshot")
+                    .HasForeignKey("ProjectManagerWeb.Data.RepoSnapshot", "ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Project");
+            });
+
         modelBuilder.Entity("ProjectManagerWeb.Data.Area", b =>
             {
                 b.Navigation("Projects");
@@ -191,7 +302,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("ProjectManagerWeb.Data.Project", b =>
             {
+                b.Navigation("RepoSnapshot");
+
                 b.Navigation("Tasks");
+            });
+
+        modelBuilder.Entity("ProjectManagerWeb.Data.RepoSnapshot", b =>
+            {
+                b.Navigation("Items");
             });
 #pragma warning restore 612, 618
     }

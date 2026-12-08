@@ -7,7 +7,10 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1 class="mb-0">Projects</h1>
-    <a class="btn btn-primary" href="@NewProjectHref">New project</a>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="projects/import">Import from GitHub</a>
+        <a class="btn btn-primary" href="@NewProjectHref">New project</a>
+    </div>
 </div>
 
 @if (rows is null || areas is null)
@@ -45,6 +48,8 @@ else
                         <th>Area</th>
                         <th>Status</th>
                         <th>GitHub</th>
+                        <th class="text-end">Issues</th>
+                        <th class="text-end">PRs</th>
                         <th class="text-end">Open tasks</th>
                         <th>Next due</th>
                     </tr>
@@ -62,6 +67,8 @@ else
                                     <a href="https://github.com/@row.GitHubOwner/@row.GitHubRepo" target="_blank" rel="noopener">@row.GitHubOwner/@row.GitHubRepo</a>
                                 }
                             </td>
+                            <td class="text-end">@(row.OpenIssues?.ToString() ?? "")</td>
+                            <td class="text-end">@(row.OpenPullRequests?.ToString() ?? "")</td>
                             <td class="text-end">@row.OpenTasks</td>
                             <td><DueBadge Today="today" DueDate="row.NextDue" /></td>
                         </tr>
@@ -112,12 +119,14 @@ else
                 p.GitHubOwner,
                 p.GitHubRepo,
                 p.Tasks.Count(t => t.CompletedAt == null),
-                p.Tasks.Where(t => t.CompletedAt == null && t.DueDate != null).Min(t => t.DueDate)))
+                p.Tasks.Where(t => t.CompletedAt == null && t.DueDate != null).Min(t => t.DueDate),
+                p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenIssueCount : null,
+                p.RepoSnapshot != null && p.RepoSnapshot.SyncedAt != null ? p.RepoSnapshot.OpenPullRequestCount : null))
             .ToListAsync();
     }
 
     private void SetArea(int? areaId) =>
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("area", areaId));
 
-    private sealed record Row(int Id, string Name, string AreaName, ProjectStatus Status, string? GitHubOwner, string? GitHubRepo, int OpenTasks, DateOnly? NextDue);
+    private sealed record Row(int Id, string Name, string AreaName, ProjectStatus Status, string? GitHubOwner, string? GitHubRepo, int OpenTasks, DateOnly? NextDue, int? OpenIssues, int? OpenPullRequests);
 }

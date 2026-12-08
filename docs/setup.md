@@ -13,8 +13,8 @@ own GitHub App, put its settings in user-secrets, and add your own GitHub user I
 
 ## 1. Create a GitHub App
 
-A GitHub App is used for sign-in now. Later phases also use it to read issues and pull
-requests (read-only) and to receive webhooks.
+The same GitHub App signs you in and, optionally, reads your repos' issues and pull
+requests (read-only). Later it will also receive webhooks.
 
 1. Go to **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
    (<https://github.com/settings/apps/new>). To own the app as an organization, use
@@ -26,10 +26,10 @@ requests (read-only) and to receive webhooks.
      Add your Azure URL here later (`https://<your-app>.azurewebsites.net/signin-github`).
      A GitHub App can have up to 10 callback URLs.
    - **Webhook:** untick **Active** for now.
-   - **Permissions:** leave the defaults. Sign-in needs no extra permissions.
-   - **Where can this GitHub App be installed?** "Only on this account" is fine for
-     sign-in. If you later want it to read repos in an organization as well as your
-     personal account, choose "Any account".
+   - **Permissions:** sign-in needs none. For GitHub sync, see step 5.
+   - **Where can this GitHub App be installed?** "Only on this account" is fine if all
+     your repos are under the account that owns the app. To read repos from both your
+     personal account and an organization, choose "Any account".
 3. Click **Create GitHub App**. On the app's page, note the **Client ID** and click
    **Generate a new client secret**. Copy the secret now: GitHub shows it only once.
 
@@ -59,7 +59,7 @@ To allow a second account, add `GitHub:AllowedUserIds:1`, and so on.
 
 User-secrets are stored in your user profile, outside the repo, so they are never committed.
 
-## 4. Run
+## 4. Run (sign-in only)
 
 ```powershell
 dotnet run --project src/ProjectManagerWeb --launch-profile https
@@ -71,6 +71,43 @@ automatically on startup.
 
 If a setting is missing, the app stops at startup and names it, for example
 `GitHub:ClientId is missing. See docs/setup.md.`
+
+## 5. Turn on GitHub sync (optional)
+
+Sync shows open issues and pull requests for linked projects, including PRs waiting on
+your review. Without it, everything else works and pages say sync isn't set up.
+
+1. **Permissions.** On the GitHub App's settings page, open **Permissions & events →
+   Repository permissions** and set these to **Read-only**:
+   - **Issues** and **Pull requests**: used now.
+   - **Checks**, **Commit statuses**, **Dependabot alerts**, **Secret scanning alerts**,
+     **Code scanning alerts** and **Contents**: used by the repo health and scanning
+     phases. Adding them now saves approving the app's permissions again later.
+
+   Leave **Administration** at No access. The app never needs write access.
+2. **Private key.** Under **Private keys**, click **Generate a private key**. GitHub
+   downloads a `.pem` file. It isn't the client secret: that's a separate short string.
+3. **Install the app** on each account whose repos you want to track: from the app's
+   settings page, **Install App**, then pick the account and choose all repos or
+   selected ones. If you add permissions after installing, GitHub asks each account to
+   approve them; accept on the account's **Settings → GitHub Apps** page.
+4. **Store the key.** Either put its contents in user-secrets:
+
+   ```powershell
+   dotnet user-secrets --project src/ProjectManagerWeb set "GitHub:PrivateKey" (Get-Content "C:\path\to\your-app.private-key.pem" -Raw)
+   ```
+
+   or keep the file somewhere outside the repo and point to it:
+
+   ```powershell
+   dotnet user-secrets --project src/ProjectManagerWeb set "GitHub:PrivateKeyPath" "C:\path\to\your-app.private-key.pem"
+   ```
+
+   Use one or the other. Never commit the `.pem` file. If you stored its contents, you
+   can delete the file, or keep it in a password manager to use on another machine.
+5. **Restart the app.** Open **Projects → Import from GitHub** to create projects from
+   your repos, or link existing projects by editing them. Data is fetched when a page
+   shows it and is more than 15 minutes old; **Refresh from GitHub** fetches it now.
 
 ## Tests
 
@@ -91,6 +128,10 @@ name. CI does this with a SQL Server container (`.github/workflows/ci.yml`).
 | `GitHub:ClientId` | No | Your GitHub App's client ID. |
 | `GitHub:ClientSecret` | **Yes** | Your GitHub App's client secret. |
 | `GitHub:AllowedUserIds` | No | Numeric GitHub user IDs allowed to sign in. |
+| `GitHub:PrivateKey` | **Yes** | The GitHub App's private key (PEM). Turns on GitHub sync. |
+| `GitHub:PrivateKeyPath` | No | Instead of `PrivateKey`: path to the `.pem` file. |
+| `GitHub:RefreshAfterMinutes` | No | Refetch GitHub data older than this. Default `15`. |
+| `GitHub:StalePullRequestDays` | No | Flag pull requests open longer than this. Default `14`. |
 | `App:TimeZone` | No | Time zone for "today" and due dates, e.g. `America/Los_Angeles`. Empty means the server's zone (UTC on Azure). |
 | `Database:MigrateOnStartup` | No | Apply EF Core migrations at startup. Default `true`. |
 

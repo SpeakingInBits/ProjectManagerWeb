@@ -7,6 +7,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Area> Areas => Set<Area>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectTask> Tasks => Set<ProjectTask>();
+    public DbSet<RepoSnapshot> RepoSnapshots => Set<RepoSnapshot>();
+    public DbSet<RepoItem> RepoItems => Set<RepoItem>();
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
@@ -82,6 +84,33 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .OnDelete(DeleteBehavior.Cascade);
 
             task.HasIndex(t => new { t.CompletedAt, t.DueDate });
+        });
+
+        modelBuilder.Entity<RepoSnapshot>(snapshot =>
+        {
+            snapshot.HasKey(s => s.ProjectId);
+            snapshot.Property(s => s.DefaultBranch).HasMaxLength(255);
+            snapshot.Property(s => s.LastError).HasMaxLength(1000);
+
+            snapshot.HasOne(s => s.Project)
+                .WithOne(p => p.RepoSnapshot)
+                .HasForeignKey<RepoSnapshot>(s => s.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RepoItem>(item =>
+        {
+            item.Property(i => i.Kind).HasConversion<string>().HasMaxLength(20);
+            item.Property(i => i.Title).HasMaxLength(1000);
+            item.Property(i => i.Url).HasMaxLength(500);
+            item.Property(i => i.Author).HasMaxLength(100);
+
+            item.HasOne(i => i.Snapshot)
+                .WithMany(s => s.Items)
+                .HasForeignKey(i => i.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            item.HasIndex(i => new { i.ProjectId, i.Kind, i.Number }).IsUnique();
         });
     }
 }
