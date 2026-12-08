@@ -63,6 +63,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<Project>(project =>
         {
             project.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
+            project.Property(p => p.SecretsStorageOverride).HasConversion<string>().HasMaxLength(30);
 
             // An area can only be deleted once it has no projects.
             project.HasOne(p => p.Area)
@@ -94,6 +95,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             snapshot.Property(s => s.BranchRules).HasMaxLength(1000);
             snapshot.Property(s => s.CiState).HasMaxLength(20);
             snapshot.Property(s => s.HealthNotes).HasMaxLength(2000);
+            snapshot.Property(s => s.ScannedCommit).HasMaxLength(64);
+            snapshot.Property(s => s.TargetFrameworks).HasMaxLength(500);
+            snapshot.Property(s => s.SdkVersion).HasMaxLength(50);
+            snapshot.Property(s => s.ScanNotes).HasMaxLength(2000);
 
             snapshot.HasOne(s => s.Project)
                 .WithOne(p => p.RepoSnapshot)

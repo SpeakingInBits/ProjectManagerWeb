@@ -26,6 +26,9 @@ public class FakeGitHub : HttpMessageHandler
     /// </summary>
     public ConcurrentDictionary<string, RestReply> Rest { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>File contents by "commitSha:path", served to GraphQL object(expression:) lookups.</summary>
+    public ConcurrentDictionary<string, string> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public ConcurrentQueue<string> Requests { get; } = new();
 
     public int Count(string pathAndMethod) => Requests.Count(r => r == pathAndMethod);
@@ -113,6 +116,19 @@ public class FakeGitHub : HttpMessageHandler
         {
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
             var variables = body["variables"]!.AsObject();
+
+            // The code scanner's file query: one repository, files as $e0, $e1, ...
+            if (variables.ContainsKey("owner"))
+            {
+                var repository = new JsonObject();
+                for (var f = 0; variables.ContainsKey($"e{f}"); f++)
+                {
+                    repository[$"f{f}"] = Files.TryGetValue(variables[$"e{f}"]!.ToString(), out var text)
+                        ? new JsonObject { ["text"] = text, ["isBinary"] = false }
+                        : null;
+                }
+                return Json(HttpStatusCode.OK, new JsonObject { ["data"] = new JsonObject { ["repository"] = repository } });
+            }
             var data = new JsonObject();
             var errors = new JsonArray();
 
@@ -156,7 +172,11 @@ public class FakeGitHub : HttpMessageHandler
         Repo(openIssues, openPullRequests, "SUCCESS", hasWorkflows: true, items);
 
     /// <param name="ciState">The rollup state, or null for a commit with no checks.</param>
-    public static JsonObject Repo(int openIssues, int openPullRequests, string? ciState, bool hasWorkflows, params JsonObject[] items)
+    public static JsonObject Repo(int openIssues, int openPullRequests, string? ciState, bool hasWorkflows, params JsonObject[] items) =>
+        Repo(openIssues, openPullRequests, ciState, hasWorkflows, "0000000000000000000000000000000000000000", items);
+
+    /// <param name="headCommit">The default branch's head commit SHA.</param>
+    public static JsonObject Repo(int openIssues, int openPullRequests, string? ciState, bool hasWorkflows, string headCommit, params JsonObject[] items)
     {
         var issues = new JsonArray();
         var pulls = new JsonArray();
@@ -174,6 +194,7 @@ public class FakeGitHub : HttpMessageHandler
                 ["name"] = "main",
                 ["target"] = new JsonObject
                 {
+                    ["oid"] = headCommit,
                     ["statusCheckRollup"] = ciState is null ? null : new JsonObject { ["state"] = ciState },
                 },
             },
@@ -223,6 +244,42 @@ public class FakeGitHub : HttpMessageHandler
         }
         return alerts;
     }
+}
+
+/// <summary>A git tree listing (recursive) with the given file paths, as GitHub's REST API returns it.</summary>
+public static class FakeTree
+{
+    public static JsonObject Of(params string[] paths)
+    {
+        var tree = new JsonArray();
+        foreach (var path in paths)
+        {
+            tree.Add(new JsonObject { ["path"] = path, ["type"] = "blob" });
+        }
+        return new JsonObject { ["sha"] = "tree", ["tree"] = tree, ["truncated"] = false };
+    }
+}
+
+/// <summary>Stands in for Microsoft's .NET release metadata (releases-index.json).</summary>
+public class FakeDotNetReleases : HttpMessageHandler
+{
+    public const string ReleasesIndex = """
+        {
+          "releases-index": [
+            { "channel-version": "11.0", "release-type": "sts", "support-phase": "active", "eol-date": "2028-11-14" },
+            { "channel-version": "10.0", "release-type": "lts", "support-phase": "active", "eol-date": "2028-11-14" },
+            { "channel-version": "9.0", "release-type": "sts", "support-phase": "eol", "eol-date": "2026-11-10" },
+            { "channel-version": "8.0", "release-type": "lts", "support-phase": "eol", "eol-date": "2026-11-10" },
+            { "channel-version": "3.1", "release-type": "lts", "support-phase": "eol", "eol-date": "2022-12-13" }
+          ]
+        }
+        """;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(ReleasesIndex, System.Text.Encoding.UTF8, "application/json"),
+        });
 }
 
 /// <summary>A canned REST reply; NextPage (path and query) adds a rel="next" Link header.</summary>

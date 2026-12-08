@@ -2,6 +2,17 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ProjectManagerWeb.Data;
 
+/// <summary>Where a project keeps its secrets (never the secrets themselves).</summary>
+public enum SecretsStorage
+{
+    None,
+    UserSecrets,
+    KeyVault,
+    GitHubActionsSecrets,
+    EnvironmentVariables,
+    Other,
+}
+
 public enum ProjectStatus
 {
     Active,
@@ -36,6 +47,13 @@ public class Project
     /// <summary>Name of the linked GitHub repo.</summary>
     [StringLength(100)]
     public string? GitHubRepo { get; set; }
+
+    /// <summary>Overrides the secrets storage the code scan detects; null means use the scan.</summary>
+    public SecretsStorage? SecretsStorageOverride { get; set; }
+
+    /// <summary>A note on the secrets, e.g. where they're backed up. Never the values.</summary>
+    [StringLength(300)]
+    public string? SecretsNotes { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

@@ -24,6 +24,12 @@ public class ProjectForm : IValidatableObject
     [Display(Name = "GitHub repository")]
     public string? GitHubRepository { get; set; }
 
+    /// <summary>Null: use what the code scan detects.</summary>
+    public SecretsStorage? SecretsStorageOverride { get; set; }
+
+    [StringLength(300)]
+    public string? SecretsNotes { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (!string.IsNullOrWhiteSpace(GitHubRepository) && !GitHubRepoReference.TryParse(GitHubRepository, out _))
@@ -41,6 +47,8 @@ public class ProjectForm : IValidatableObject
         Status = project.Status,
         Description = project.Description,
         GitHubRepository = project.HasGitHubRepo ? $"{project.GitHubOwner}/{project.GitHubRepo}" : null,
+        SecretsStorageOverride = project.SecretsStorageOverride,
+        SecretsNotes = project.SecretsNotes,
     };
 
     public void ApplyTo(Project project)
@@ -49,6 +57,8 @@ public class ProjectForm : IValidatableObject
         project.AreaId = AreaId;
         project.Status = Status;
         project.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        project.SecretsStorageOverride = SecretsStorageOverride;
+        project.SecretsNotes = string.IsNullOrWhiteSpace(SecretsNotes) ? null : SecretsNotes.Trim();
 
         if (GitHubRepoReference.TryParse(GitHubRepository, out var repo))
         {

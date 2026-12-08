@@ -15,6 +15,7 @@ namespace ProjectManagerWeb.GitHub;
 public class GitHubSyncService(
     GitHubAppClient gitHub,
     RepoHealthReader healthReader,
+    RepoScanner scanner,
     IDbContextFactory<AppDbContext> dbFactory,
     IOptionsMonitor<GitHubAuthOptions> authOptions,
     IOptions<GitHubAppOptions> appOptions,
@@ -45,7 +46,7 @@ public class GitHubSyncService(
         {
             // Checked inside the lock: a sync that just finished may have refreshed them.
             var stale = await FindStaleAsync(projectIds, cancellationToken);
-            return await SyncCoreAsync(stale, cancellationToken);
+            return await SyncCoreAsync(stale, forceScan: false, cancellationToken);
         }
         finally
         {
@@ -53,7 +54,10 @@ public class GitHubSyncService(
         }
     }
 
-    /// <summary>Refreshes the given projects (all linked projects when null) now, however recent their data is.</summary>
+    /// <summary>
+    /// Refreshes the given projects (all linked projects when null) now, however recent
+    /// their data is, and rescans their code even if the commit hasn't changed.
+    /// </summary>
     public async Task<int> SyncNowAsync(IReadOnlyCollection<int>? projectIds, CancellationToken cancellationToken = default)
     {
         if (!IsConfigured)
@@ -74,7 +78,7 @@ public class GitHubSyncService(
             var projects = await query
                 .Select(p => new LinkedProject(p.Id, p.GitHubOwner!, p.GitHubRepo!))
                 .ToListAsync(cancellationToken);
-            return await SyncCoreAsync(projects, cancellationToken);
+            return await SyncCoreAsync(projects, forceScan: true, cancellationToken);
         }
         finally
         {
@@ -103,7 +107,7 @@ public class GitHubSyncService(
             .ToListAsync(cancellationToken);
     }
 
-    private async Task<int> SyncCoreAsync(IReadOnlyList<LinkedProject> projects, CancellationToken cancellationToken)
+    private async Task<int> SyncCoreAsync(IReadOnlyList<LinkedProject> projects, bool forceScan, CancellationToken cancellationToken)
     {
         var saved = 0;
         var ownerIds = authOptions.CurrentValue.AllowedUserIds;
@@ -165,11 +169,96 @@ public class GitHubSyncService(
                         await SaveErrorAsync(batch[i].ProjectId, results[i].Error!, fetchedAt, cancellationToken);
                     }
                 }
+
+                await ScanChangedReposAsync(installation.Id, batch, results, forceScan, cancellationToken);
             }
         }
 
         return saved;
     }
+
+    /// <summary>
+    /// Scans the project files of repos whose default branch has a new head commit since
+    /// the last successful scan. Unchanged repos cost nothing; a failed scan is retried
+    /// on the next sync.
+    /// </summary>
+    private async Task ScanChangedReposAsync(long installationId, LinkedProject[] batch, IReadOnlyList<RepoResult> results, bool forceScan, CancellationToken cancellationToken)
+    {
+        var ids = batch.Select(p => p.ProjectId).ToList();
+        Dictionary<int, (string? Commit, int? Version)> scans;
+        await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken))
+        {
+            scans = await db.RepoSnapshots
+                .Where(s => ids.Contains(s.ProjectId))
+                .ToDictionaryAsync(s => s.ProjectId, s => (s.ScannedCommit, s.ScanVersion), cancellationToken);
+        }
+
+        var toScan = Enumerable.Range(0, batch.Length)
+            .Where(i => results[i].Data?.HeadCommit is { } head
+                && scans.TryGetValue(batch[i].ProjectId, out var scan)
+                && (forceScan
+                    || scan.Version != RepoScanner.Version
+                    || !string.Equals(scan.Commit, head, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        await Parallel.ForEachAsync(toScan,
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (i, ct) =>
+            {
+                var projectId = batch[i].ProjectId;
+                var startedAt = timeProvider.GetUtcNow();
+                try
+                {
+                    var (scan, error) = await scanner.ScanAsync(installationId, results[i].Repo, results[i].Data!.HeadCommit!, ct);
+                    if (scan is not null)
+                    {
+                        await SaveScanAsync(projectId, scan, startedAt, ct);
+                    }
+                    else
+                    {
+                        await SaveScanErrorAsync(projectId, error!, ct);
+                    }
+                }
+                catch (Exception ex) when (ex is GitHubSyncException or HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+                {
+                    logger.LogWarning(ex, "Code scan failed for {Repo}.", results[i].Repo);
+                    await SaveScanErrorAsync(projectId,
+                        ex is GitHubSyncException ? ex.Message : "The code scan failed; it will be retried on the next refresh.", ct);
+                }
+            });
+    }
+
+    /// <summary>Stores a scan unless a scan that started later is already stored.</summary>
+    public async Task<bool> SaveScanAsync(int projectId, RepoScanData scan, DateTimeOffset startedAt, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var updated = await db.RepoSnapshots
+            .Where(s => s.ProjectId == projectId && (s.ScannedAt == null || s.ScannedAt < startedAt))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.ScannedCommit, scan.CommitSha)
+                .SetProperty(s => s.ScannedAt, startedAt)
+                .SetProperty(s => s.ScanVersion, RepoScanner.Version)
+                .SetProperty(s => s.TargetFrameworks, Truncate(string.Join(",", scan.TargetFrameworks), 500))
+                .SetProperty(s => s.SdkVersion, scan.SdkVersion == null ? null : Truncate(scan.SdkVersion, 50))
+                .SetProperty(s => s.ProjectFileCount, scan.ProjectFileCount)
+                .SetProperty(s => s.UsesUserSecrets, scan.UsesUserSecrets)
+                .SetProperty(s => s.UsesKeyVault, scan.UsesKeyVault)
+                .SetProperty(s => s.HasDependabotConfig, scan.HasDependabotConfig)
+                .SetProperty(s => s.ScanNotes, scan.Notes.Count == 0 ? null : Truncate(string.Join(NoteSeparator, scan.Notes), 2000)),
+                cancellationToken);
+        return updated > 0;
+    }
+
+    /// <summary>Records why a scan failed, keeping the last good scan's results.</summary>
+    private async Task SaveScanErrorAsync(int projectId, string error, CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await db.RepoSnapshots
+            .Where(s => s.ProjectId == projectId)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.ScanNotes, Truncate(error, 2000)), cancellationToken);
+    }
+
+    private const string NoteSeparator = "\n";
 
     /// <summary>
     /// Adds the REST-only health checks (branch rules, security alerts) to each repo

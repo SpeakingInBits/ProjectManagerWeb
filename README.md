@@ -29,6 +29,16 @@ publicly for yourself.
   - **CI:** whether checks pass on the default branch's latest commit, and whether the repo has any workflows.
   - Anything that can't be read (a feature that's off, a missing permission) is shown as unknown with a note saying why, never as "all clear".
 
+## What works now (Phase 3, part 1)
+
+- **Repo scanning:** when a linked repo's default branch gets a new commit, its .NET project files, `Directory.Build.props` and `global.json` are read to find:
+  - **Target frameworks**, each checked against Microsoft's own .NET release metadata: supported, ending within 6 months, or out of support (for example, .NET 8 and 9 ended Nov 10, 2026).
+  - **The SDK** pinned in `global.json`.
+  - **Where secrets live:** user-secrets or Azure Key Vault, detected from `UserSecretsId` and Key Vault packages, with a manual override on the project form. Values are never stored.
+  - **Dependabot:** whether `.github/dependabot.yml` exists.
+- **Stale projects:** active projects with no pushes in 180 days, or archived on GitHub.
+- **Dashboard Maintenance section** with all of the above. The project list shows each project's frameworks.
+
 ## Roadmap
 
 1. **GitHub sync and repo health.** Uses a read-only GitHub App installation and caches results in the database.

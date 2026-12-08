@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject GitHubSyncService Sync
 @inject ILogger<GitHubRefresher> Logger
+@inject IHostApplicationLifetime Lifetime
 
 @if (Sync.IsConfigured)
 {
@@ -29,8 +30,8 @@
     [Parameter]
     public bool ShowButton { get; set; }
 
-    private readonly CancellationTokenSource cancellation = new();
     private bool refreshing;
+    private bool disposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -54,20 +55,26 @@
         StateHasChanged();
         try
         {
+            // The sync isn't tied to this page: if the user navigates away it still finishes
+            // (and saves), and only the page update below is skipped. It stops with the app.
             if (force)
             {
-                await Sync.SyncNowAsync(ProjectIds, cancellation.Token);
+                await Sync.SyncNowAsync(ProjectIds, Lifetime.ApplicationStopping);
             }
             else
             {
-                await Sync.SyncStaleAsync(ProjectIds, cancellation.Token);
+                await Sync.SyncStaleAsync(ProjectIds, Lifetime.ApplicationStopping);
+            }
+
+            if (disposed)
+            {
+                return;
             }
 
             await OnRefreshed.InvokeAsync();
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (Lifetime.ApplicationStopping.IsCancellationRequested)
         {
-            // The user left the page.
             return;
         }
         catch (Exception ex)
@@ -80,7 +87,7 @@
             refreshing = false;
         }
 
-        if (!cancellation.IsCancellationRequested)
+        if (!disposed)
         {
             StateHasChanged();
         }
@@ -88,7 +95,6 @@
 
     public void Dispose()
     {
-        cancellation.Cancel();
-        cancellation.Dispose();
+        disposed = true;
     }
 }

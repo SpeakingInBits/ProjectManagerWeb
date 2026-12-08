@@ -44,6 +44,13 @@ builder.Services.AddHttpClient(GitHubAppClient.HttpClientName, client =>
 });
 builder.Services.AddSingleton<GitHubAppClient>();
 builder.Services.AddSingleton<RepoHealthReader>();
+builder.Services.AddSingleton<RepoScanner>();
+builder.Services.AddHttpClient(DotNetReleaseService.HttpClientName, client =>
+{
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectManagerWeb");
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddSingleton<DotNetReleaseService>();
 builder.Services.AddSingleton<GitHubSyncService>();
 
 var app = builder.Build();

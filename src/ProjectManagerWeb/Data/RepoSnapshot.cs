@@ -49,7 +49,36 @@ public class RepoSnapshot
     /// <summary>Why parts of the health check couldn't be read, one per line.</summary>
     public string? HealthNotes { get; set; }
 
+    // Code scan of the default branch, redone only when its head commit changes.
+
+    /// <summary>Commit the scan below was taken at; null until a scan succeeds.</summary>
+    public string? ScannedCommit { get; set; }
+    public DateTimeOffset? ScannedAt { get; set; }
+
+    /// <summary>Scanner version that produced the scan; older versions are rescanned.</summary>
+    public int? ScanVersion { get; set; }
+
+    /// <summary>Target frameworks found in the project files, comma-separated.</summary>
+    public string? TargetFrameworks { get; set; }
+
+    /// <summary>SDK version pinned in global.json, if any.</summary>
+    public string? SdkVersion { get; set; }
+
+    public int? ProjectFileCount { get; set; }
+    public bool? UsesUserSecrets { get; set; }
+    public bool? UsesKeyVault { get; set; }
+    public bool? HasDependabotConfig { get; set; }
+
+    /// <summary>Scan caveats or the reason the last scan failed, one per line.</summary>
+    public string? ScanNotes { get; set; }
+
     public List<RepoItem> Items { get; set; } = [];
+
+    public IReadOnlyList<string> TargetFrameworkList =>
+        TargetFrameworks?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    public IReadOnlyList<string> ScanNoteList =>
+        ScanNotes?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     public IReadOnlyList<string>? BranchRuleList =>
         BranchRules is null ? null : BranchRules.Split(',', StringSplitOptions.RemoveEmptyEntries);

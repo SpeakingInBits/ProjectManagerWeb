@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208042140_RepoHealth";
+    public override string LastMigrationId => "20261208044110_RepoScanning";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -101,6 +101,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(200)
                     .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("SecretsNotes")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
+                b.Property<string>("SecretsStorageOverride")
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
 
                 b.Property<string>("Status")
                     .IsRequired()
@@ -241,6 +249,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("DependabotSevereAlerts")
                     .HasColumnType("int");
 
+                b.Property<bool?>("HasDependabotConfig")
+                    .HasColumnType("bit");
+
                 b.Property<bool?>("HasWorkflows")
                     .HasColumnType("bit");
 
@@ -264,14 +275,45 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("OpenPullRequestCount")
                     .HasColumnType("int");
 
+                b.Property<int?>("ProjectFileCount")
+                    .HasColumnType("int");
+
                 b.Property<DateTimeOffset?>("PushedAt")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<string>("ScanNotes")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<int?>("ScanVersion")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("ScannedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("ScannedCommit")
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<string>("SdkVersion")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
 
                 b.Property<int?>("SecretScanningAlerts")
                     .HasColumnType("int");
 
                 b.Property<DateTimeOffset?>("SyncedAt")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<string>("TargetFrameworks")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<bool?>("UsesKeyVault")
+                    .HasColumnType("bit");
+
+                b.Property<bool?>("UsesUserSecrets")
+                    .HasColumnType("bit");
 
                 b.HasKey("ProjectId");
 
