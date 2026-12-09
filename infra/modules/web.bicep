@@ -4,6 +4,7 @@ param location string
 param appName string
 param planId string
 param alwaysOn bool
+param linuxRuntime string
 param sqlServerFqdn string
 param sqlDatabaseName string
 param keyVaultName string
@@ -31,7 +32,7 @@ resource site 'Microsoft.Web/sites@2023-12-01' = {
     httpsOnly: true
     clientAffinityEnabled: true // Blazor Server circuits stay on one instance
     siteConfig: {
-      linuxFxVersion: 'DOTNETCORE|11.0'
+      linuxFxVersion: linuxRuntime
       alwaysOn: alwaysOn
       webSocketsEnabled: true // Blazor Server's live connection
       http20Enabled: true

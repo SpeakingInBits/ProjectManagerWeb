@@ -32,10 +32,10 @@ az login
 az bicep install
 ```
 
-Check that App Service offers the .NET 11 runtime on Linux:
+Check that App Service offers the .NET 11 runtime on Linux (it's listed as `dotnet:11`; the template's `linuxRuntime` parameter is `dotnet|11`):
 
 ```powershell
-az webapp list-runtimes --os linux --query "[?contains(@, 'DOTNETCORE')]"
+az webapp list-runtimes --os linux --query "[?contains(@, 'dotnet') || contains(@, 'DOTNET')]"
 ```
 
 ## 1. Fill in the parameters
@@ -144,7 +144,7 @@ Open `https://<appName>.azurewebsites.net`. You should be sent to GitHub to sign
 Create the new web app on the same plan, in `rg-speakinginbits-web`. With this repo's Bicep, use `createPlan = false`. With the CLI:
 
 ```powershell
-az webapp create --resource-group rg-speakinginbits-web --plan asp-speakinginbits-linux --name <new-app> --runtime "DOTNETCORE:11.0"
+az webapp create --resource-group rg-speakinginbits-web --plan asp-speakinginbits-linux --name <new-app> --runtime "dotnet:11"
 ```
 
 ## Removing it

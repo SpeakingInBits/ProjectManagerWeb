@@ -24,6 +24,9 @@ param planName string = 'asp-speakinginbits-linux'
 @allowed(['F1', 'B1', 'B2', 'B3', 'S1', 'P0v3', 'P1v3'])
 param planSku string = 'B1'
 
+@description('App Service Linux runtime. Since .NET 11 it is "dotnet|<major>"; older versions were "DOTNETCORE|<major>.0". List them with: az webapp list-runtimes --os linux')
+param linuxRuntime string = 'dotnet|11'
+
 @description('False to use an existing plan named planName in webResourceGroupName instead of creating it.')
 param createPlan bool = true
 
@@ -103,6 +106,7 @@ module web 'modules/web.bicep' = {
     appName: appName
     planId: resourceId(subscription().subscriptionId, webResourceGroupName, 'Microsoft.Web/serverfarms', planName)
     alwaysOn: planSku != 'F1'
+    linuxRuntime: linuxRuntime
     sqlServerFqdn: data.outputs.sqlServerFqdn
     sqlDatabaseName: sqlDatabaseName
     keyVaultName: keyVaultName
