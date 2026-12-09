@@ -1,0 +1,157 @@
+# Deploying to Azure
+
+The app runs on Azure App Service (Linux), with its data in Azure SQL. It uses no
+passwords or stored Azure credentials:
+
+- **Database:** the app signs in to Azure SQL with its **managed identity**, and you sign in with Entra ID. SQL passwords are turned off.
+- **Secrets:** the GitHub App's client secret and private key live in **Key Vault**. App Service reads them for the app through Key Vault references.
+- **Deploys:** GitHub Actions signs in to Azure with **OIDC** as a dedicated deploy identity that can only deploy this one app.
+
+Everything is defined in [`infra/main.bicep`](../infra/main.bicep). It creates two resource groups:
+
+| Resource group | Contents |
+|---|---|
+| `rg-speakinginbits-web` | A shared **Linux App Service plan** (B1 by default) and the web app. More sites can be added to this plan later; App Service only moves apps between plans in the same resource group and region. |
+| `rg-projectmanager` | Azure SQL server and database (free offer), Key Vault, and the GitHub deploy identity. |
+
+**Cost:**
+- **App Service:** B1 Linux is about $13/month (Free F1 is $0 but sleeps when idle).
+- **Azure SQL:** the free offer is $0. It pauses, rather than bills, if the monthly free allowance runs out.
+- **Key Vault:** a few cents.
+
+## Prerequisites
+
+```powershell
+winget install --exact --id Microsoft.AzureCLI
+```
+
+Open a new terminal, then:
+
+```powershell
+az login
+az bicep install
+```
+
+Check that App Service offers the .NET 11 runtime on Linux:
+
+```powershell
+az webapp list-runtimes --os linux --query "[?contains(@, 'DOTNETCORE')]"
+```
+
+## 1. Fill in the parameters
+
+```powershell
+Copy-Item infra/main.example.bicepparam infra/main.local.bicepparam
+az ad signed-in-user show --query "{objectId: id, login: userPrincipalName}"
+```
+
+Edit `infra/main.local.bicepparam` (it's git-ignored):
+- `appName`: lowercase letters, digits and hyphens. It becomes `https://<appName>.azurewebsites.net` and must be unique across Azure.
+- `adminObjectId` and `adminLogin`: from the command above.
+- `githubClientId`, and your numeric GitHub user ID(s) in `allowedGitHubUserIds`.
+
+## 2. Create the resources
+
+Preview what will be created:
+
+```powershell
+az deployment sub what-if --location westus2 --template-file infra/main.bicep --parameters infra/main.local.bicepparam
+```
+
+Then create it and print the outputs (you need them below):
+
+```powershell
+az deployment sub create --name projectmanager --location westus2 --template-file infra/main.bicep --parameters infra/main.local.bicepparam --query properties.outputs
+```
+
+Re-running the same command later is safe; it updates to match the template.
+
+## 3. Put the secrets in Key Vault
+
+Use the `keyVaultName` output. The client secret is the GitHub App's (the same value as `GitHub:ClientSecret` in your user-secrets). If you no longer have it, generate a new one on the app's page.
+
+```powershell
+$kv = "<keyVaultName output>"
+az keyvault secret set --vault-name $kv --name GitHub-ClientSecret --value "<client secret>"
+```
+
+For the private key, store the `.pem` on one line with `\n` escapes (the app accepts that form). Writing it to a temp file avoids shell quoting problems:
+
+```powershell
+$pem = (Get-Content "C:\path\to\your-app.private-key.pem" -Raw).Trim().Replace("`r", "").Replace("`n", "\n")
+Set-Content -Path "$env:TEMP\github-key.txt" -Value $pem -NoNewline -Encoding ascii
+az keyvault secret set --vault-name $kv --name GitHub-PrivateKey --file "$env:TEMP\github-key.txt" --encoding ascii
+Remove-Item "$env:TEMP\github-key.txt"
+```
+
+If you deleted the `.pem`, generate a new private key on the GitHub App's page and use that file.
+
+## 4. Let the app into its database
+
+The app's managed identity needs a database user. In the Azure portal:
+1. Open the **SQL database** and choose **Query editor**.
+2. Sign in with Entra ID. If it offers to add your IP to the firewall, accept.
+3. Run this, with your `appName`:
+
+```sql
+CREATE USER [<appName>] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_owner ADD MEMBER [<appName>];
+```
+
+The app needs `db_owner` because it applies its own database migrations on startup.
+
+## 5. Add the site's sign-in callback to the GitHub App
+
+On the GitHub App's settings page, add the `signInCallbackUrl` output (`https://<appName>.azurewebsites.net/signin-github`) as a **Callback URL**. Keep the localhost one for local development.
+
+## 6. Connect GitHub Actions
+
+Set the repository variables the deploy workflow reads, using the deployment outputs. They identify Azure resources but aren't secrets:
+
+```powershell
+gh variable set AZURE_CLIENT_ID --repo SpeakingInBits/ProjectManagerWeb --body "<AZURE_CLIENT_ID output>"
+gh variable set AZURE_TENANT_ID --repo SpeakingInBits/ProjectManagerWeb --body "<AZURE_TENANT_ID output>"
+gh variable set AZURE_SUBSCRIPTION_ID --repo SpeakingInBits/ProjectManagerWeb --body "<AZURE_SUBSCRIPTION_ID output>"
+gh variable set AZURE_WEBAPP_NAME --repo SpeakingInBits/ProjectManagerWeb --body "<appName>"
+```
+
+The workflow runs in a GitHub environment named `production`, which GitHub creates on the first run. You can add protection rules to it, such as required approval, under **Settings → Environments**.
+
+## 7. Deploy
+
+Every push to `main` deploys. To deploy now:
+
+```powershell
+gh workflow run deploy.yml --repo SpeakingInBits/ProjectManagerWeb
+```
+
+Then restart the app once, so it picks up the Key Vault secrets you added after it was created:
+
+```powershell
+az webapp restart --resource-group rg-speakinginbits-web --name <appName>
+```
+
+Open `https://<appName>.azurewebsites.net`. You should be sent to GitHub to sign in, then land on the dashboard. The first load after the database has been idle can take up to a minute while Azure SQL resumes.
+
+## Troubleshooting
+
+- **Logs:** `az webapp log tail --resource-group rg-speakinginbits-web --name <appName>`.
+- **Key Vault references:** in the portal, open the web app's **Environment variables**. Each Key Vault reference should show a green check.
+- **"Login failed for user '<token-identified principal>'":** step 4 hasn't been done, or used a different name than the app.
+
+## Adding another site to the shared plan
+
+Create the new web app on the same plan, in `rg-speakinginbits-web`. With this repo's Bicep, use `createPlan = false`. With the CLI:
+
+```powershell
+az webapp create --resource-group rg-speakinginbits-web --plan asp-speakinginbits-linux --name <new-app> --runtime "DOTNETCORE:11.0"
+```
+
+## Removing it
+
+```powershell
+az group delete --name rg-projectmanager
+az webapp delete --resource-group rg-speakinginbits-web --name <appName>
+```
+
+Delete `rg-speakinginbits-web` too only if no other sites use the plan. Key Vault keeps a deleted vault for 90 days (soft delete), so its name stays taken until then.

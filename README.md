@@ -72,6 +72,8 @@ See [docs/setup.md](docs/setup.md). In short:
 2. Put its client ID and secret and your numeric GitHub user ID into user-secrets, then `dotnet run`.
 3. To turn on GitHub sync, add the app's private key, give it the read-only permissions listed in the setup guide, and install it on your accounts.
 
+To host it on Azure (App Service, Azure SQL and Key Vault, deployed by GitHub Actions), see [docs/deploy.md](docs/deploy.md).
+
 ## Development
 
 - `dotnet test` runs unit tests and integration tests. The integration tests start the real app against a temporary LocalDB database and a fake GitHub API.
