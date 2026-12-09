@@ -107,6 +107,9 @@ public class TestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> option
     public const string SchemeName = "Test";
     public const string HeaderName = "X-Test-GitHub-Id";
 
+    /// <summary>Optional: the GitHub login to sign in as (default "test-user-{id}").</summary>
+    public const string LoginHeaderName = "X-Test-GitHub-Login";
+
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!Request.Headers.TryGetValue(HeaderName, out var id))
@@ -114,8 +117,9 @@ public class TestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> option
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
+        var login = Request.Headers.TryGetValue(LoginHeaderName, out var name) ? name.ToString() : $"test-user-{id}";
         var identity = new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim(ClaimTypes.Name, $"test-user-{id}")],
+            [new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim(ClaimTypes.Name, login)],
             SchemeName);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
     }

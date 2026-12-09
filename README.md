@@ -8,6 +8,10 @@ their .NET versions are still supported.
 Sign-in is with GitHub and limited to the accounts you list, so you can host it publicly
 for yourself. Nothing account-specific is committed, so anyone can run their own copy.
 
+![Dashboard with sample data](docs/images/dashboard.png)
+
+More screenshots, with sample data: [docs/screenshots.md](docs/screenshots.md).
+
 ## Features
 
 ### Projects and tasks
@@ -65,10 +69,6 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 - GitHub sign-in only, limited to an allow-list of numeric GitHub user IDs (IDs can't be renamed and reused like usernames).
 - The allow-list is checked at sign-in and on every request, including Blazor's live connection.
 - Missing or invalid settings stop the app at startup with a message naming the setting.
-
-## Roadmap
-
-Nothing planned right now.
 
 ## Getting started
 
