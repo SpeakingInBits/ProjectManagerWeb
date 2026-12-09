@@ -8,7 +8,7 @@ param keyVaultName string
 param adminObjectId string
 param adminLogin string
 param deployIdentityName string
-param githubRepository string
+param githubSubjectPrefix string
 
 var keyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 
@@ -99,7 +99,7 @@ resource githubFederation 'Microsoft.ManagedIdentity/userAssignedIdentities/fede
   name: 'github-production'
   properties: {
     issuer: 'https://token.actions.githubusercontent.com'
-    subject: 'repo:${githubRepository}:environment:production'
+    subject: '${githubSubjectPrefix}:environment:production'
     audiences: ['api://AzureADTokenExchange']
   }
 }

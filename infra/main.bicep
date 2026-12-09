@@ -53,8 +53,8 @@ param adminObjectId string
 @description('Your sign-in name (az ad signed-in-user show --query userPrincipalName -o tsv), shown as the database admin.')
 param adminLogin string
 
-@description('GitHub repository allowed to deploy, as owner/name.')
-param githubRepository string = 'SpeakingInBits/ProjectManagerWeb'
+@description('Start of the OIDC subject GitHub sends for the repository allowed to deploy. Read it with: gh api repos/<owner>/<name>/actions/oidc/customization/sub --jq .sub_claim_prefix. Repos with immutable subjects use "repo:<owner>@<id>/<name>@<id>"; others use "repo:<owner>/<name>".')
+param githubSubjectPrefix string = 'repo:SpeakingInBits@7307281/ProjectManagerWeb@1481595342'
 
 @description('GitHub App client ID (not secret).')
 param githubClientId string
@@ -96,7 +96,7 @@ module data 'modules/data.bicep' = {
     adminObjectId: adminObjectId
     adminLogin: adminLogin
     deployIdentityName: 'id-${appName}-deploy'
-    githubRepository: githubRepository
+    githubSubjectPrefix: githubSubjectPrefix
   }
 }
 
