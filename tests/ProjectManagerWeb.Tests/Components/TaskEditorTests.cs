@@ -76,6 +76,28 @@ public class TaskEditorTests : BunitContext
     }
 
     [Fact]
+    public void Prep_step_asks_for_days_before_instead_of_a_date_or_repeat()
+    {
+        var editor = Render<TaskEditor>(ps => ps
+            .Add(p => p.Model, new ProjectTask { ProjectId = 1, ParentTaskId = 9, PrepDaysBefore = 20 })
+            .Add(p => p.ParentTitle, "Change the furnace filter")
+            .Add(p => p.OnSave, (ProjectTask task) => saved = task));
+
+        Assert.Contains("New prep step", editor.Find("h2").TextContent);
+        Assert.Contains("for Change the furnace filter", editor.Find("h2").TextContent);
+        Assert.Equal("20", editor.Find("#task-prep-days").GetAttribute("value"));
+        Assert.Empty(editor.FindAll("#task-due"));
+        Assert.Empty(editor.FindAll("#task-repeat"));
+        Assert.Contains("Due 20 days before the task", editor.Find(".form-text").TextContent);
+
+        editor.Find("#task-title").Change("Order a filter");
+        editor.Find("#task-prep-days").Change("14");
+        editor.Find("form").Submit();
+
+        Assert.Equal(("Order a filter", 14, 9), (saved!.Title, saved.PrepDaysBefore, saved.ParentTaskId));
+    }
+
+    [Fact]
     public void Editing_a_repeating_task_shows_its_rule()
     {
         var editor = RenderEditor(new ProjectTask

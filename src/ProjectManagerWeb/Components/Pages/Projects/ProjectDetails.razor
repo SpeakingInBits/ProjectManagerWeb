@@ -70,11 +70,11 @@ else
 
     @if (editing is not null)
     {
-        <TaskEditor Model="editing" OnSave="SaveTaskAsync" OnCancel="() => editing = null" />
+        <TaskEditor Model="editing" ParentTitle="@editingParentTitle" OnSave="SaveTaskAsync" OnCancel="() => editing = null" />
     }
 
-    <TaskList Tasks="openTasks" Today="today" EmptyText="No open tasks."
-              OnToggleComplete="ToggleCompleteAsync" OnEdit="StartEdit" OnDelete="DeleteTaskAsync" />
+    <TaskList Tasks="openTasks" Today="today" EmptyText="No open tasks." NestPrepSteps="true"
+              OnToggleComplete="ToggleCompleteAsync" OnAddPrep="StartNewPrep" OnEdit="StartEdit" OnDelete="DeleteTaskAsync" />
 
     @if (completedTasks.Count > 0)
     {
@@ -250,6 +250,7 @@ else
     private List<ProjectTask> openTasks = [];
     private List<ProjectTask> completedTasks = [];
     private ProjectTask? editing;
+    private string? editingParentTitle;
     private bool showCompleted;
     private bool notFound;
     private DateOnly today;
@@ -291,24 +292,47 @@ else
         issues = snapshot?.Items.Where(i => i.Kind == RepoItemKind.Issue)
             .OrderByDescending(i => i.UpdatedAt).ToList() ?? [];
 
+        // Every task of the project is loaded, so link prep steps to their tasks here.
+        var byId = project.Tasks.ToDictionary(t => t.Id);
+        foreach (var task in project.Tasks)
+        {
+            task.ParentTask = task.ParentTaskId is { } parentId ? byId.GetValueOrDefault(parentId) : null;
+        }
+
         openTasks = ProjectTaskService.InWorkOrder(project.Tasks.Where(t => !t.IsCompleted)).ToList();
         completedTasks = project.Tasks.Where(t => t.IsCompleted).OrderByDescending(t => t.CompletedAt).ToList();
     }
 
-    private void StartNewTask() => editing = new ProjectTask { ProjectId = Id };
-
-    private void StartEdit(ProjectTask task) => editing = new ProjectTask
+    private void StartNewTask()
     {
-        Id = task.Id,
-        ProjectId = task.ProjectId,
-        Title = task.Title,
-        Notes = task.Notes,
-        Priority = task.Priority,
-        DueDate = task.DueDate,
-        RepeatUnit = task.RepeatUnit,
-        RepeatEvery = task.RepeatEvery,
-        RepeatFrom = task.RepeatFrom,
-    };
+        editing = new ProjectTask { ProjectId = Id };
+        editingParentTitle = null;
+    }
+
+    private void StartNewPrep(ProjectTask task)
+    {
+        editing = new ProjectTask { ProjectId = Id, ParentTaskId = task.Id, PrepDaysBefore = 7 };
+        editingParentTitle = task.Title;
+    }
+
+    private void StartEdit(ProjectTask task)
+    {
+        editing = new ProjectTask
+        {
+            Id = task.Id,
+            ProjectId = task.ProjectId,
+            ParentTaskId = task.ParentTaskId,
+            PrepDaysBefore = task.PrepDaysBefore,
+            Title = task.Title,
+            Notes = task.Notes,
+            Priority = task.Priority,
+            DueDate = task.DueDate,
+            RepeatUnit = task.RepeatUnit,
+            RepeatEvery = task.RepeatEvery,
+            RepeatFrom = task.RepeatFrom,
+        };
+        editingParentTitle = task.ParentTask?.Title;
+    }
 
     private async Task SaveTaskAsync(ProjectTask task)
     {
@@ -325,7 +349,11 @@ else
 
     private async Task DeleteTaskAsync(ProjectTask task)
     {
-        if (!await JS.ConfirmAsync($"Delete the task \"{task.Title}\"?"))
+        var prepCount = project!.Tasks.Count(t => t.ParentTaskId == task.Id);
+        var message = prepCount == 0
+            ? $"Delete the task \"{task.Title}\"?"
+            : $"Delete the task \"{task.Title}\" and its {prepCount} prep step(s)?";
+        if (!await JS.ConfirmAsync(message))
         {
             return;
         }

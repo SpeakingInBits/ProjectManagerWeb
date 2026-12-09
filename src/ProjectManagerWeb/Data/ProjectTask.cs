@@ -76,7 +76,28 @@ public class ProjectTask
     /// </summary>
     public int? PreviousTaskId { get; set; }
 
+    /// <summary>
+    /// For a prep step, the task it gets ready for (e.g. "Order the filter" for "Change
+    /// the furnace filter"). Prep steps are due <see cref="PrepDaysBefore"/> days before
+    /// that task, close when it's completed, and come back with each repeat. One level only.
+    /// </summary>
+    public int? ParentTaskId { get; set; }
+    public ProjectTask? ParentTask { get; set; }
+
+    /// <summary>For a prep step: how many days before its task it's due.</summary>
+    [Range(0, MaxPrepDaysBefore)]
+    public int PrepDaysBefore { get; set; }
+
+    public const int MaxPrepDaysBefore = 365;
+
+    public List<ProjectTask> PrepSteps { get; set; } = [];
+
     public bool IsCompleted => CompletedAt is not null;
 
     public bool Repeats => RepeatUnit is not null;
+
+    public bool IsPrepStep => ParentTaskId is not null;
+
+    /// <summary>A prep step's due date: its task's, moved earlier; none if the task has none.</summary>
+    public static DateOnly? PrepDueDate(DateOnly? taskDueDate, int daysBefore) => taskDueDate?.AddDays(-daysBefore);
 }

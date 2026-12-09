@@ -92,6 +92,8 @@ public class CampaignService(IDbContextFactory<AppDbContext> dbFactory, TimeProv
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+            await db.Tasks.Where(t => t.ParentTask != null && t.ParentTask.CampaignId == campaignId && t.ParentTask.CompletedAt == null)
+                .ExecuteDeleteAsync(cancellationToken);
             await db.Tasks.Where(t => t.CampaignId == campaignId && t.CompletedAt == null).ExecuteDeleteAsync(cancellationToken);
             await db.Campaigns.Where(c => c.Id == campaignId).ExecuteDeleteAsync(cancellationToken);
 

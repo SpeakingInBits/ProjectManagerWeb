@@ -44,6 +44,14 @@ fixed schedule) or from when it's done (movable, like this oil change).
 
 ![Editing a repeating task](images/task-repeat.png)
 
+## Prep steps
+
+A task can have prep steps due a set number of days before it, such as ordering a filter
+20 days before changing it. They're listed under their task, show up on the Tasks page
+and dashboard when due, close when the task is done, and come back each time it repeats.
+
+![A project with prep steps under a repeating task](images/project-prep.png)
+
 ## Campaigns
 
 One piece of work across several projects. This .NET 11 upgrade completed itself for the

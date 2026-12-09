@@ -91,6 +91,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             // by, or cascade to, the one after it.
             task.HasIndex(t => t.PreviousTaskId);
 
+            // No database cascade (SQL Server refuses a second cascade path into Tasks
+            // besides the project's); ProjectTaskService deletes a task's prep steps with it.
+            task.HasOne(t => t.ParentTask)
+                .WithMany(t => t.PrepSteps)
+                .HasForeignKey(t => t.ParentTaskId)
+                .OnDelete(DeleteBehavior.ClientCascade);
+
             task.HasOne(t => t.Project)
                 .WithMany(p => p.Tasks)
                 .HasForeignKey(t => t.ProjectId)

@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209164431_RecurringTasks";
+    public override string LastMigrationId => "20261209191026_TaskPrepSteps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -188,6 +188,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(4000)
                     .HasColumnType("nvarchar(4000)");
 
+                b.Property<int?>("ParentTaskId")
+                    .HasColumnType("int");
+
+                b.Property<int>("PrepDaysBefore")
+                    .HasColumnType("int");
+
                 b.Property<int?>("PreviousTaskId")
                     .HasColumnType("int");
 
@@ -222,6 +228,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("CampaignId");
+
+                b.HasIndex("ParentTaskId");
 
                 b.HasIndex("PreviousTaskId");
 
@@ -400,6 +408,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("CampaignId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.HasOne("ProjectManagerWeb.Data.ProjectTask", "ParentTask")
+                    .WithMany("PrepSteps")
+                    .HasForeignKey("ParentTaskId")
+                    .OnDelete(DeleteBehavior.ClientCascade);
+
                 b.HasOne("ProjectManagerWeb.Data.Project", "Project")
                     .WithMany("Tasks")
                     .HasForeignKey("ProjectId")
@@ -407,6 +420,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Campaign");
+
+                b.Navigation("ParentTask");
 
                 b.Navigation("Project");
             });
@@ -448,6 +463,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("RepoSnapshot");
 
                 b.Navigation("Tasks");
+            });
+
+        modelBuilder.Entity("ProjectManagerWeb.Data.ProjectTask", b =>
+            {
+                b.Navigation("PrepSteps");
             });
 
         modelBuilder.Entity("ProjectManagerWeb.Data.RepoSnapshot", b =>

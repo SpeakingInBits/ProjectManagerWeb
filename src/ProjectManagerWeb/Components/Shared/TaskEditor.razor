@@ -1,6 +1,12 @@
 <div class="card mb-3">
     <div class="card-body">
-        <h2 class="h6 card-title">@(Model.Id == 0 ? "New task" : "Edit task")</h2>
+        <h2 class="h6 card-title">
+            @(Model.IsPrepStep ? (Model.Id == 0 ? "New prep step" : "Edit prep step") : (Model.Id == 0 ? "New task" : "Edit task"))
+            @if (Model.IsPrepStep && ParentTitle is not null)
+            {
+                <span class="text-body-secondary fw-normal">for @ParentTitle</span>
+            }
+        </h2>
 
         <EditForm Model="Model" OnValidSubmit="Save" FormName="task-editor">
             <DataAnnotationsValidator />
@@ -11,6 +17,31 @@
                 <ValidationMessage For="() => Model.Title" />
             </div>
 
+            @if (Model.IsPrepStep)
+            {
+                <div class="row g-2 mb-2">
+                    <div class="col-sm-6">
+                        <label class="form-label" for="task-prep-days">Days before the task</label>
+                        <InputNumber id="task-prep-days" class="form-control" min="0" max="@ProjectTask.MaxPrepDaysBefore" @bind-Value="Model.PrepDaysBefore" />
+                        <ValidationMessage For="() => Model.PrepDaysBefore" />
+                    </div>
+                    <div class="col-sm-6">
+                        <label class="form-label" for="task-priority">Priority</label>
+                        <InputSelect id="task-priority" class="form-select" @bind-Value="Model.Priority">
+                            @foreach (var priority in Enum.GetValues<TaskPriority>())
+                            {
+                                <option value="@priority">@priority</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-12 form-text">
+                        Due @TaskList.DaysBefore(Math.Clamp(Model.PrepDaysBefore, 0, ProjectTask.MaxPrepDaysBefore)) the task, and
+                        moves with it. Completing the task closes it, and it comes back each time the task repeats.
+                    </div>
+                </div>
+            }
+            else
+            {
             <div class="row g-2 mb-2">
                 <div class="col-sm-6">
                     <label class="form-label" for="task-due">Due date</label>
@@ -53,10 +84,11 @@
                     </div>
                     <div class="col-12 form-text">
                         @Recurrence.Describe(Model.RepeatUnit.Value, Math.Clamp(Model.RepeatEvery, 1, Recurrence.MaxEvery), Model.RepeatFrom).
-                        Completing it adds the next one.
+                        Completing it adds the next one, with fresh prep steps.
                     </div>
                 }
             </div>
+            }
 
             <div class="mb-3">
                 <label class="form-label" for="task-notes">Notes</label>
@@ -74,6 +106,10 @@
     /// <summary>A copy of the task to edit (or a new task with ProjectId set).</summary>
     [Parameter, EditorRequired]
     public ProjectTask Model { get; set; } = default!;
+
+    /// <summary>For a prep step, the title of the task it's for.</summary>
+    [Parameter]
+    public string? ParentTitle { get; set; }
 
     [Parameter]
     public EventCallback<ProjectTask> OnSave { get; set; }

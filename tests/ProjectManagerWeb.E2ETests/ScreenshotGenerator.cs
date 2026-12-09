@@ -65,6 +65,7 @@ public class ScreenshotGenerator
         await ShootAsync(page, $"projects/{ids.RecipeBox}", outputDir, "project-github.png");
         await ShootAsync(page, $"projects/{ids.TrailTracker}", outputDir, "project-health.png");
         await ShootAsync(page, "tasks", outputDir, "tasks.png");
+        await ShootAsync(page, $"projects/{ids.House}", outputDir, "project-prep.png");
         await ShootAsync(page, $"campaigns/{ids.Campaign}", outputDir, "campaign.png");
 
         // The task form with a repeat rule, open on the car project.
@@ -108,7 +109,7 @@ public class ScreenshotGenerator
         await SaveAsync(page, outputDir, file);
     }
 
-    private sealed record SampleIds(int RecipeBox, int TrailTracker, int FamilyCar, int Campaign);
+    private sealed record SampleIds(int RecipeBox, int TrailTracker, int FamilyCar, int House, int Campaign);
 
     private async Task<SampleIds> SeedAsync()
     {
@@ -146,10 +147,11 @@ public class ScreenshotGenerator
             Repeating("Registration renewal", 40, RepeatUnit.Year, 1, RepeatFrom.DueDate),
             Repeating("Rotate tires", 3, RepeatUnit.Month, 6, RepeatFrom.Completion),
             Done("Oil change", -80));
-        await AddProjectAsync("House", Home, null, null,
+        var house = await AddProjectAsync("House", Home, null, null,
             Repeating("Clean the gutters", -1, RepeatUnit.Month, 6, RepeatFrom.DueDate),
             Repeating("Replace smoke alarm batteries", 20, RepeatUnit.Year, 1, RepeatFrom.DueDate),
-            Repeating("Change the furnace filter", 5, RepeatUnit.Month, 3, RepeatFrom.DueDate),
+            WithPrep(Repeating("Change the furnace filter", 25, RepeatUnit.Month, 3, RepeatFrom.DueDate),
+                ("Order a furnace filter", 20), ("Check the spare filter size", 21)),
             Task("Fix the squeaky gate", null, TaskPriority.Low));
         await AddProjectAsync("Kitchen remodel", Home, "Waiting on quotes.", null, ProjectStatus.OnHold,
             Task("Get three contractor quotes", 30));
@@ -168,7 +170,7 @@ public class ScreenshotGenerator
             },
             "Upgrade to .NET 11", TaskPriority.Normal, [recipeBox, trailTracker, invoiceCli]);
 
-        return new SampleIds(recipeBox, trailTracker, familyCar, campaignId);
+        return new SampleIds(recipeBox, trailTracker, familyCar, house, campaignId);
     }
 
     private static string Iso(int days) => DateTimeOffset.UtcNow.AddDays(days).ToString("yyyy-MM-ddTHH:mm:ssZ");
@@ -231,6 +233,17 @@ public class ScreenshotGenerator
         RepeatAnchorDay = Today.AddDays(dueInDays).Day,
     };
 
+    private static ProjectTask WithPrep(ProjectTask task, params (string Title, int DaysBefore)[] steps)
+    {
+        task.PrepSteps = steps.Select(s => new ProjectTask
+        {
+            Title = s.Title,
+            PrepDaysBefore = s.DaysBefore,
+            DueDate = ProjectTask.PrepDueDate(task.DueDate, s.DaysBefore),
+        }).ToList();
+        return task;
+    }
+
     private static ProjectTask Done(string title, int doneDaysAgo) => new()
     {
         Title = title,
@@ -252,7 +265,8 @@ public class ScreenshotGenerator
                 Status = status,
                 GitHubOwner = repo is null ? null : Owner,
                 GitHubRepo = repo,
-                Tasks = [.. tasks],
+                // Prep steps belong to the project too.
+                Tasks = [.. tasks, .. tasks.SelectMany(t => t.PrepSteps)],
             };
             db.Projects.Add(project);
             await db.SaveChangesAsync();
