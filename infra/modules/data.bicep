@@ -31,6 +31,8 @@ resource sqlServer 'Microsoft.Sql/servers@2023-08-01-preview' = {
 }
 
 // Lets Azure services (the web app) connect. Your own IP is added only when you need it.
+// This opens the network path to every Azure service, other tenants' included; the
+// Entra-only sign-in above is what keeps them out. See docs/deploy.md.
 resource allowAzure 'Microsoft.Sql/servers/firewallRules@2023-08-01-preview' = {
   parent: sqlServer
   name: 'AllowAllWindowsAzureIps'

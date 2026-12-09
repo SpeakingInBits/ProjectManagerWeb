@@ -6,8 +6,12 @@ name: Deploy
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_WEBAPP_NAME
 # See docs/deploy.md.
 
+# Runs after CI passes on a push to main, so a commit that fails its build or tests
+# is never deployed.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -21,7 +25,10 @@ concurrency:
 
 jobs:
   deploy:
-    if: vars.AZURE_WEBAPP_NAME != ''
+    if: >-
+      vars.AZURE_WEBAPP_NAME != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The deploy identity only trusts runs in this environment.
@@ -31,6 +38,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The commit CI tested, not whatever main points to now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-dotnet@v5
         with:

@@ -13,5 +13,6 @@ param allowedGitHubUserIds = [
 // param location = 'westus2'
 // param planSku = 'B1'
 // param createPlan = true
+// param alwaysOn = true // false when using an existing F1 plan
 // param timeZone = 'America/Los_Angeles'
 // param githubRepository = 'SpeakingInBits/ProjectManagerWeb'

@@ -3,7 +3,7 @@
 The app runs on Azure App Service (Linux), with its data in Azure SQL. It uses no
 passwords or stored Azure credentials:
 
-- **Database:** the app signs in to Azure SQL with its **managed identity**, and you sign in with Entra ID. SQL passwords are turned off.
+- **Database:** the app signs in to Azure SQL with its **managed identity**, and you sign in with Entra ID. SQL passwords are turned off. The SQL firewall allows all Azure services, so any Azure resource, in any tenant, can reach the server; only Entra ID sign-in keeps them out. To narrow it, replace the `AllowAllWindowsAzureIps` rule with the web app's outbound IP addresses (`az webapp show --query possibleOutboundIpAddresses`).
 - **Secrets:** the GitHub App's client secret and private key live in **Key Vault**. App Service reads them for the app through Key Vault references.
 - **Deploys:** GitHub Actions signs in to Azure with **OIDC** as a dedicated deploy identity that can only deploy this one app.
 
@@ -64,7 +64,7 @@ Then create it and print the outputs (you need them below):
 az deployment sub create --name projectmanager --location westus2 --template-file infra/main.bicep --parameters infra/main.local.bicepparam --query properties.outputs
 ```
 
-Re-running the same command later is safe; it updates to match the template.
+Re-running the same command later is safe; it updates to match the template. That includes the web app's settings: each run replaces them with the template's, so a setting you add in the portal is removed. Add settings you want to keep to `infra/modules/web.bicep` instead.
 
 ## 3. Put the secrets in Key Vault
 
@@ -119,7 +119,7 @@ The workflow runs in a GitHub environment named `production`, which GitHub creat
 
 ## 7. Deploy
 
-Every push to `main` deploys. To deploy now:
+Every push to `main` deploys once CI passes on it. To deploy now:
 
 ```powershell
 gh workflow run deploy.yml --repo SpeakingInBits/ProjectManagerWeb
@@ -157,4 +157,8 @@ az group delete --name rg-projectmanager
 az webapp delete --resource-group rg-speakinginbits-web --name <appName>
 ```
 
-Delete `rg-speakinginbits-web` too only if no other sites use the plan. Key Vault keeps a deleted vault for 90 days (soft delete), so its name stays taken until then.
+Delete `rg-speakinginbits-web` too only if no other sites use the plan. Key Vault keeps a deleted vault for 90 days (soft delete), so its name stays taken until then, and deploying again with the same `appName` fails on the Key Vault. To deploy again sooner, purge it first, or set `keyVaultName` in your parameters file to a different name:
+
+```powershell
+az keyvault purge --name <keyVaultName output>
+```

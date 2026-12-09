@@ -30,6 +30,9 @@ param linuxRuntime string = 'dotnet|11'
 @description('False to use an existing plan named planName in webResourceGroupName instead of creating it.')
 param createPlan bool = true
 
+@description('Keep the app always on. The Free (F1) tier doesn\'t allow it: with createPlan = false on an F1 plan, set this to false.')
+param alwaysOn bool = planSku != 'F1'
+
 @description('Web app name; the site is https://<appName>.azurewebsites.net. Must be globally unique.')
 @minLength(2)
 @maxLength(60)
@@ -105,7 +108,7 @@ module web 'modules/web.bicep' = {
     location: location
     appName: appName
     planId: resourceId(subscription().subscriptionId, webResourceGroupName, 'Microsoft.Web/serverfarms', planName)
-    alwaysOn: planSku != 'F1'
+    alwaysOn: alwaysOn
     linuxRuntime: linuxRuntime
     sqlServerFqdn: data.outputs.sqlServerFqdn
     sqlDatabaseName: sqlDatabaseName

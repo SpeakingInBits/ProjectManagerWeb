@@ -62,6 +62,10 @@ public class GitHubAppOptionsValidator : IValidateOptions<GitHubAppOptions>
         {
             failures.Add($"Set GitHub:PrivateKey or GitHub:PrivateKeyPath, not both. {Help}");
         }
+        else if (IsUnresolvedKeyVaultReference(options.PrivateKey))
+        {
+            failures.Add(UnresolvedKeyVaultReferenceMessage("GitHub:PrivateKey"));
+        }
         else if (!string.IsNullOrWhiteSpace(options.PrivateKeyPath) && !File.Exists(options.PrivateKeyPath))
         {
             failures.Add($"GitHub:PrivateKeyPath points to a file that doesn't exist: {options.PrivateKeyPath}. {Help}");
@@ -91,4 +95,15 @@ public class GitHubAppOptionsValidator : IValidateOptions<GitHubAppOptions>
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
+
+    /// <summary>
+    /// True when App Service passed a Key Vault reference through unresolved: it does that
+    /// when the secret doesn't exist yet or the app can't read it.
+    /// </summary>
+    public static bool IsUnresolvedKeyVaultReference(string? value) =>
+        value?.TrimStart().StartsWith("@Microsoft.KeyVault(", StringComparison.OrdinalIgnoreCase) == true;
+
+    public static string UnresolvedKeyVaultReferenceMessage(string setting) =>
+        $"{setting} is a Key Vault reference App Service couldn't resolve. Check the secret exists in Key Vault, "
+        + "then re-run the deployment command so App Service reads it again. See docs/deploy.md.";
 }
