@@ -69,9 +69,6 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 
 1. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
 
-**Later**
-- Export all projects and tasks as JSON.
-
 ## Getting started
 
 See [docs/setup.md](docs/setup.md). In short:
