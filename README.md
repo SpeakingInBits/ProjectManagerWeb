@@ -80,8 +80,16 @@ To host it on Azure (App Service, Azure SQL and Key Vault, deployed by GitHub Ac
 
 ## Development
 
-- `dotnet test` runs unit tests and integration tests. The integration tests start the real app against a temporary LocalDB database and a fake GitHub API.
-- CI (GitHub Actions) runs the same tests on Ubuntu against a SQL Server container.
+- `dotnet test` runs unit tests, integration tests and browser (E2E) tests. The integration tests start the real app against a temporary LocalDB database and a fake GitHub API.
+- The E2E tests (`tests/ProjectManagerWeb.E2ETests`) drive the same app in headless Chromium through Playwright. Install the browser once, after a build:
+
+  ```powershell
+  dotnet build
+  pwsh tests/ProjectManagerWeb.E2ETests/bin/Debug/net11.0/playwright.ps1 install chromium
+  ```
+
+  Run only the fast tests with `dotnet test tests/ProjectManagerWeb.Tests` (or `--filter "Category!=E2E"`), and only the browser tests with `dotnet test tests/ProjectManagerWeb.E2ETests`. Set `HEADED=1` to watch them in a browser window.
+- CI (GitHub Actions) runs the same tests on Ubuntu against a SQL Server container, the browser tests last.
 - Database changes use EF Core migrations, which are applied on startup. [docs/setup.md](docs/setup.md) has the commands.
 
 ## Tech
@@ -91,7 +99,7 @@ To host it on Azure (App Service, Azure SQL and Key Vault, deployed by GitHub Ac
 - **GitHub:**
   - sign-in through `AspNet.Security.OAuth.GitHub`;
   - repo access as a GitHub App: a JWT signed with the app's key, per-installation tokens, and both the REST and GraphQL APIs.
-- **Tests:** xUnit.
+- **Tests:** xUnit; Playwright for the browser tests.
 
 ## License
 

@@ -3,6 +3,7 @@
     <Project Path="src/ProjectManagerWeb/ProjectManagerWeb.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ProjectManagerWeb.E2ETests/ProjectManagerWeb.E2ETests.csproj" />
     <Project Path="tests/ProjectManagerWeb.Tests/ProjectManagerWeb.Tests.csproj" />
   </Folder>
 </Solution>
