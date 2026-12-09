@@ -58,10 +58,17 @@ public class InstallableAppTests(BrowserFixture fixture)
         await page.GotoAsync("");
         await page.EvaluateAsync("navigator.serviceWorker.ready");
 
-        await page.Context.SetOfflineAsync(true);
-        await page.GotoAsync("tasks");
-
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "You're offline" })).ToBeVisibleAsync();
-        await page.Context.SetOfflineAsync(false);
+        // The server stops answering. Navigations go through the service worker, whose
+        // fetch now fails, so it serves the cached offline page instead.
+        fixture.App.SimulateOutage = true;
+        try
+        {
+            await page.GotoAsync("tasks");
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "You're offline" })).ToBeVisibleAsync();
+        }
+        finally
+        {
+            fixture.App.SimulateOutage = false;
+        }
     }
 }
