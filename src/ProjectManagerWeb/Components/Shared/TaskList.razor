@@ -5,9 +5,9 @@
 else
 {
     <ul class="list-group mb-3">
-        @foreach (var task in Tasks)
+        @foreach (var (task, nested) in Rows())
         {
-            <li class="list-group-item d-flex align-items-start gap-2" @key="task.Id">
+            <li class="list-group-item d-flex align-items-start gap-2 @(nested ? "ps-5 bg-body-tertiary" : "")" @key="task.Id">
                 <input class="form-check-input mt-1 flex-shrink-0" type="checkbox"
                        checked="@task.IsCompleted"
                        aria-label="@(task.IsCompleted ? "Mark not done" : "Mark done")"
@@ -16,6 +16,10 @@ else
                 <div class="flex-grow-1">
                     <div>
                         <span class="@(task.IsCompleted ? "text-decoration-line-through text-body-secondary" : "")">@task.Title</span>
+                        @if (task.IsPrepStep)
+                        {
+                            <span class="badge text-bg-light border ms-1" title="Prep step">Prep · @DaysBefore(task.PrepDaysBefore)</span>
+                        }
                         @if (task.Priority == TaskPriority.High && !task.IsCompleted)
                         {
                             <span class="badge text-bg-danger-subtle text-danger-emphasis ms-1">High</span>
@@ -29,6 +33,10 @@ else
                             <a class="badge text-bg-light border text-decoration-none ms-1" href="campaigns/@task.CampaignId">@task.Campaign.Name</a>
                         }
                     </div>
+                    @if (!nested && task.ParentTask is not null)
+                    {
+                        <div class="small text-body-secondary">Prep for: @task.ParentTask.Title</div>
+                    }
                     @if (ShowProject && task.Project is not null)
                     {
                         <div class="small">
@@ -47,6 +55,10 @@ else
 
                 <DueBadge Today="Today" DueDate="task.DueDate" IsCompleted="task.IsCompleted" />
 
+                @if (OnAddPrep.HasDelegate && !task.IsPrepStep && !task.IsCompleted)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => OnAddPrep.InvokeAsync(task)">Add prep</button>
+                }
                 @if (OnEdit.HasDelegate)
                 {
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnEdit.InvokeAsync(task)">Edit</button>
@@ -71,15 +83,54 @@ else
     [Parameter]
     public bool ShowProject { get; set; }
 
+    /// <summary>
+    /// List prep steps indented under their task when it's in the list too. Otherwise each
+    /// prep step is its own row, labelled with its task (needs ParentTask loaded).
+    /// </summary>
+    [Parameter]
+    public bool NestPrepSteps { get; set; }
+
     [Parameter]
     public string EmptyText { get; set; } = "Nothing here.";
 
     [Parameter]
     public EventCallback<ProjectTask> OnToggleComplete { get; set; }
 
+    /// <summary>Shows an "Add prep" button on open tasks that aren't prep steps themselves.</summary>
+    [Parameter]
+    public EventCallback<ProjectTask> OnAddPrep { get; set; }
+
     [Parameter]
     public EventCallback<ProjectTask> OnEdit { get; set; }
 
     [Parameter]
     public EventCallback<ProjectTask> OnDelete { get; set; }
+
+    public static string DaysBefore(int days) => days switch
+    {
+        0 => "same day",
+        1 => "1 day before",
+        _ => $"{days} days before",
+    };
+
+    /// <summary>The tasks in the given order, each followed by its own prep steps when nesting.</summary>
+    private IEnumerable<(ProjectTask Task, bool Nested)> Rows()
+    {
+        if (!NestPrepSteps)
+        {
+            return Tasks.Select(t => (t, false));
+        }
+
+        var ids = Tasks.Select(t => t.Id).ToHashSet();
+        var prepByTask = Tasks
+            .Where(t => t.ParentTaskId is { } parentId && ids.Contains(parentId))
+            .ToLookup(t => t.ParentTaskId!.Value);
+
+        return Tasks
+            .Where(t => t.ParentTaskId is not { } parentId || !ids.Contains(parentId))
+            .SelectMany(t => prepByTask[t.Id]
+                .OrderBy(p => p.DueDate is null).ThenBy(p => p.DueDate).ThenBy(p => p.Title)
+                .Select(p => (p, true))
+                .Prepend((t, false)));
+    }
 }

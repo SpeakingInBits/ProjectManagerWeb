@@ -22,6 +22,10 @@ More screenshots, with sample data: [docs/screenshots.md](docs/screenshots.md).
   - **Fixed schedule:** counted from the due date. Done late, the next date skips any that have already passed.
   - **Movable:** counted from the day it's done, e.g. an oil change 3 months after the last one.
   - Completing one keeps it as history and adds the next; marking it not done again takes the next one back. Monthly dates on the 31st fall on the last day of shorter months, then return to the 31st.
+- **Prep steps** for tasks that need getting ready for, like ordering a filter 20 days before changing it:
+  - each is due a set number of days before its task and moves with it;
+  - listed under the task on its project, and on their own on the Tasks page and dashboard when due;
+  - completing the task closes its open prep steps, and a repeating task comes back with fresh ones.
 
 ### Dashboard
 - Overdue and due-this-week tasks across every project, and active projects by area.
