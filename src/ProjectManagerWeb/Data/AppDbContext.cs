@@ -9,6 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ProjectTask> Tasks => Set<ProjectTask>();
     public DbSet<RepoSnapshot> RepoSnapshots => Set<RepoSnapshot>();
     public DbSet<RepoItem> RepoItems => Set<RepoItem>();
+    public DbSet<Campaign> Campaigns => Set<Campaign>();
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
@@ -37,6 +38,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             {
                 entry.Entity.UpdatedAt = now;
             }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<Campaign>().Where(e => e.State == EntityState.Added))
+        {
+            entry.Entity.CreatedAt = now;
         }
 
         foreach (var entry in ChangeTracker.Entries<ProjectTask>())
@@ -85,6 +91,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .OnDelete(DeleteBehavior.Cascade);
 
             task.HasIndex(t => new { t.CompletedAt, t.DueDate });
+
+            // Deleting a campaign keeps its tasks' history; CampaignService removes open ones.
+            task.HasOne(t => t.Campaign)
+                .WithMany(c => c.Tasks)
+                .HasForeignKey(t => t.CampaignId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Campaign>(campaign =>
+        {
+            campaign.Property(c => c.Kind).HasConversion<string>().HasMaxLength(30);
         });
 
         modelBuilder.Entity<RepoSnapshot>(snapshot =>

@@ -1,0 +1,174 @@
+@page "/campaigns/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject CampaignService Campaigns
+@inject ProjectTaskService TaskService
+@inject DotNetReleaseService DotNetReleases
+@inject AppClock Clock
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(campaign?.Name ?? "Campaign")</PageTitle>
+
+@if (notFound)
+{
+    <p>That campaign doesn't exist. <a href="campaigns">Back to campaigns</a></p>
+}
+else if (campaign is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    var done = campaign.Tasks.Count(t => t.IsCompleted);
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+        <div>
+            <h1 class="mb-1">@campaign.Name</h1>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <span class="badge text-bg-light border">
+                    @(campaign.Kind == CampaignKind.UpgradeTargetFramework ? $"Upgrade to {campaign.TargetFramework}" : "General")
+                </span>
+                <DueBadge Today="today" DueDate="campaign.DueDate" IsCompleted="campaign.Tasks.Count > 0 && done == campaign.Tasks.Count" />
+            </div>
+        </div>
+        <button type="button" class="btn btn-outline-danger" @onclick="DeleteAsync">Delete</button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(campaign.Description))
+    {
+        <p style="white-space: pre-line;">@campaign.Description</p>
+    }
+
+    <div class="d-flex flex-wrap align-items-center gap-3 my-3">
+        <div class="col-md-4"><CampaignProgress Done="done" Total="campaign.Tasks.Count" /></div>
+        @if (campaign.Kind == CampaignKind.UpgradeTargetFramework && linkedProjectIds.Count > 0)
+        {
+            <GitHubRefresher ProjectIds="linkedProjectIds" OnRefreshed="LoadAsync" ShowButton="true" />
+        }
+    </div>
+
+    @if (campaign.Kind == CampaignKind.UpgradeTargetFramework)
+    {
+        <p class="small text-body-secondary">
+            Tasks complete themselves when a code scan shows every .NET target at @campaign.TargetFramework or later.
+            You can also mark them done by hand.
+        </p>
+    }
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th style="width: 2rem;"><span class="visually-hidden">Done</span></th>
+                    <th>Project</th>
+                    @if (campaign.Kind == CampaignKind.UpgradeTargetFramework)
+                    {
+                        <th>Frameworks now</th>
+                    }
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var task in OrderedTasks)
+                {
+                    <tr @key="task.Id">
+                        <td>
+                            <input class="form-check-input" type="checkbox" checked="@task.IsCompleted"
+                                   aria-label="@(task.IsCompleted ? "Mark not done" : "Mark done")"
+                                   @onchange="() => ToggleAsync(task)" />
+                        </td>
+                        <td>
+                            <a href="projects/@task.ProjectId">@task.Project?.Name</a>
+                            <div class="small text-body-secondary">@task.Title</div>
+                        </td>
+                        @if (campaign.Kind == CampaignKind.UpgradeTargetFramework)
+                        {
+                            <td>
+                                @foreach (var tfm in task.Project?.RepoSnapshot?.TargetFrameworkList ?? [])
+                                {
+                                    var assessment = FrameworkSupport.Assess(tfm, channels, today);
+                                    <span class="badge @FrameworkSupport.BadgeClass(assessment.Status) me-1" title="@assessment.Description">@tfm</span>
+                                }
+                                @if (task.Project?.RepoSnapshot?.ScannedCommit is null)
+                                {
+                                    <span class="small text-body-secondary">not scanned</span>
+                                }
+                            </td>
+                        }
+                        <td>
+                            <DueBadge Today="today" DueDate="task.DueDate" IsCompleted="task.IsCompleted" />
+                            @if (task.IsCompleted && AutoNote(task) is { } note)
+                            {
+                                <div class="small text-body-secondary">@note</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Campaign? campaign;
+    private bool notFound;
+    private DateOnly today;
+    private IReadOnlyDictionary<string, DotNetChannel> channels = new Dictionary<string, DotNetChannel>();
+    private List<int> linkedProjectIds = [];
+
+    // Open tasks first, then by project name.
+    private IEnumerable<ProjectTask> OrderedTasks => campaign!.Tasks
+        .OrderBy(t => t.IsCompleted)
+        .ThenBy(t => t.Project?.Name, StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        today = Clock.Today;
+        channels = await DotNetReleases.GetChannelsAsync();
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        campaign = await db.Campaigns
+            .Include(c => c.Tasks).ThenInclude(t => t.Project).ThenInclude(p => p!.RepoSnapshot)
+            .AsSplitQuery()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == Id);
+
+        notFound = campaign is null;
+        linkedProjectIds = campaign?.Tasks
+            .Where(t => t.Project?.HasGitHubRepo == true)
+            .Select(t => t.ProjectId)
+            .Distinct()
+            .ToList() ?? [];
+    }
+
+    /// <summary>The note CampaignService adds when a scan completes the task, if any.</summary>
+    private static string? AutoNote(ProjectTask task) =>
+        task.Notes?.Split('\n').LastOrDefault(n => n.StartsWith("Completed automatically"));
+
+    private async Task ToggleAsync(ProjectTask task)
+    {
+        await TaskService.ToggleCompleteAsync(task.Id);
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        var open = campaign!.Tasks.Count(t => !t.IsCompleted);
+        var message = open == 0
+            ? $"Delete the campaign \"{campaign.Name}\"? Its completed tasks stay on their projects."
+            : $"Delete the campaign \"{campaign.Name}\" and its {open} open task(s)? Completed tasks stay on their projects.";
+
+        if (!await JS.ConfirmAsync(message))
+        {
+            return;
+        }
+
+        await Campaigns.DeleteAsync(campaign.Id);
+        Navigation.NavigateTo("campaigns");
+    }
+}

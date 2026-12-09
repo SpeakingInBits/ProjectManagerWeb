@@ -100,6 +100,33 @@ public static partial class FrameworkSupport
             : new(targetFramework, SupportStatus.Supported, $".NET {channelVersion} ({kind}) supported until {end:MMM d, yyyy}");
     }
 
+    /// <summary>True if the target is a modern .NET framework a project can upgrade to (e.g. net11.0).</summary>
+    public static bool IsUpgradeTarget(string? target) =>
+        target is not null && ModernNet().IsMatch(target.Trim().ToLowerInvariant());
+
+    /// <summary>
+    /// Whether a project's targets have reached an upgrade target: every .NET target is at
+    /// least that version. netstandard targets (libraries for any runtime) and unresolved
+    /// $(...) values are ignored; a .NET Framework target means "not there yet". A project
+    /// with nothing to judge hasn't reached it.
+    /// </summary>
+    public static bool MeetsTarget(IEnumerable<string> targetFrameworks, string target)
+    {
+        if (ChannelFor(target) is not { } targetChannel)
+        {
+            return false;
+        }
+
+        var wanted = Version.Parse(targetChannel);
+        var considered = targetFrameworks
+            .Select(t => t.Trim())
+            .Where(t => !t.StartsWith("$(") && !t.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        return considered.Count > 0
+            && considered.All(t => ChannelFor(t) is { } channel && Version.Parse(channel) >= wanted);
+    }
+
     /// <summary>The most urgent status among a project's targets.</summary>
     public static SupportStatus Worst(IEnumerable<FrameworkAssessment> assessments) =>
         assessments.Select(a => a.Status).DefaultIfEmpty(SupportStatus.NotApplicable).Max();

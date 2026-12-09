@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208044110_RepoScanning";
+    public override string LastMigrationId => "20261209042620_Campaigns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -69,6 +69,43 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         Name = "Home",
                         SortOrder = 3
                     });
+            });
+
+        modelBuilder.Entity("ProjectManagerWeb.Data.Campaign", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<DateOnly?>("DueDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("TargetFramework")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.HasKey("Id");
+
+                b.ToTable("Campaigns");
             });
 
         modelBuilder.Entity("ProjectManagerWeb.Data.Project", b =>
@@ -135,6 +172,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
 
+                b.Property<int?>("CampaignId")
+                    .HasColumnType("int");
+
                 b.Property<DateTimeOffset?>("CompletedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -162,6 +202,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(300)");
 
                 b.HasKey("Id");
+
+                b.HasIndex("CampaignId");
 
                 b.HasIndex("ProjectId");
 
@@ -333,11 +375,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("ProjectManagerWeb.Data.ProjectTask", b =>
             {
+                b.HasOne("ProjectManagerWeb.Data.Campaign", "Campaign")
+                    .WithMany("Tasks")
+                    .HasForeignKey("CampaignId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("ProjectManagerWeb.Data.Project", "Project")
                     .WithMany("Tasks")
                     .HasForeignKey("ProjectId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.Navigation("Campaign");
 
                 b.Navigation("Project");
             });
@@ -367,6 +416,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("ProjectManagerWeb.Data.Area", b =>
             {
                 b.Navigation("Projects");
+            });
+
+        modelBuilder.Entity("ProjectManagerWeb.Data.Campaign", b =>
+            {
+                b.Navigation("Tasks");
             });
 
         modelBuilder.Entity("ProjectManagerWeb.Data.Project", b =>

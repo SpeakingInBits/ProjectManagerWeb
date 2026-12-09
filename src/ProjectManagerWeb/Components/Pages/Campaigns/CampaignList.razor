@@ -1,0 +1,69 @@
+@page "/campaigns"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AppClock Clock
+
+<PageTitle>Campaigns</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-1">
+    <h1 class="mb-0">Campaigns</h1>
+    <a class="btn btn-primary" href="campaigns/new">New campaign</a>
+</div>
+<p class="text-body-secondary">
+    One piece of work across many projects, like a .NET upgrade: a task in each project and a shared due date.
+</p>
+
+@if (rows is null)
+{
+    <p><em>Loading…</em></p>
+}
+else if (rows.Count == 0)
+{
+    <p class="text-body-secondary">No campaigns yet. <a href="campaigns/new">Start one.</a></p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Goal</th>
+                    <th>Due</th>
+                    <th>Progress</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr @key="row.Id">
+                        <td><a href="campaigns/@row.Id">@row.Name</a></td>
+                        <td>@(row.Kind == CampaignKind.UpgradeTargetFramework ? $"Upgrade to {row.TargetFramework}" : "General")</td>
+                        <td><DueBadge Today="today" DueDate="row.DueDate" IsCompleted="row.Total > 0 && row.Done == row.Total" /></td>
+                        <td><CampaignProgress Done="row.Done" Total="row.Total" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<Row>? rows;
+    private DateOnly today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        rows = await db.Campaigns
+            .OrderBy(c => c.Tasks.Any(t => t.CompletedAt == null) ? 0 : 1)
+            .ThenBy(c => c.DueDate == null)
+            .ThenBy(c => c.DueDate)
+            .ThenBy(c => c.Name)
+            .Select(c => new Row(c.Id, c.Name, c.Kind, c.TargetFramework, c.DueDate,
+                c.Tasks.Count(t => t.CompletedAt != null), c.Tasks.Count))
+            .ToListAsync();
+    }
+
+    private sealed record Row(int Id, string Name, CampaignKind Kind, string? TargetFramework, DateOnly? DueDate, int Done, int Total);
+}

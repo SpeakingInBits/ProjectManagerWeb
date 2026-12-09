@@ -19,6 +19,10 @@ public class ProjectTask
     public int ProjectId { get; set; }
     public Project? Project { get; set; }
 
+    /// <summary>The campaign this task is part of, if any.</summary>
+    public int? CampaignId { get; set; }
+    public Campaign? Campaign { get; set; }
+
     [Required, StringLength(300)]
     public string Title { get; set; } = "";
 

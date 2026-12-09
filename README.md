@@ -42,6 +42,12 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
   - whether **Dependabot** is configured.
 - **Stale projects:** active projects with no pushes in 180 days, or archived on GitHub.
 
+### Campaigns
+- One piece of work across many projects, like ".NET 11 upgrade": a task in each chosen project, a shared due date, and a progress view.
+- Pick projects by hand or with one click from the scan: below the target, on out-of-support .NET, support ending soon, or secrets only in user-secrets. The dashboard's Maintenance section links straight to a pre-filled campaign.
+- **Upgrade campaigns complete themselves:** a project's task is marked done, with the commit noted, as soon as a code scan shows every .NET target at the target version or later. Projects already there can't be added.
+- Active campaigns show on the dashboard, and campaign tasks carry a badge linking back to the campaign.
+
 ### Sign-in and access
 - GitHub sign-in only, limited to an allow-list of numeric GitHub user IDs (IDs can't be renamed and reused like usernames).
 - The allow-list is checked at sign-in and on every request, including Blazor's live connection.
@@ -49,15 +55,11 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 
 ## Roadmap
 
-1. **Campaigns.** One piece of work across many projects, with a due date and progress:
-   - Pick projects by hand or from the scan, e.g. "everything on out-of-support .NET" or "secrets only in user-secrets".
-   - Creating a campaign adds a task to each project. Its page shows progress and what's left.
-   - Upgrade tasks complete themselves when a later scan shows the project on the target framework (e.g. `net11.0`).
-2. **Azure deployment.**
+1. **Azure deployment.**
    - **Hosting:** App Service and Azure SQL (free offer), with a managed identity so there's no database password.
    - **Secrets and deploys:** the app's secrets in Key Vault. GitHub Actions deploys with OIDC, so no Azure secret is stored in GitHub.
    - **For forks:** infrastructure as code (Bicep / `azd up`), so anyone who forks it can deploy their own copy.
-3. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
+2. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
 
 **Later**
 - Recurring tasks for things that expire or come due: domain renewals, certificates, expiring tokens, Azure credits, car registration, oil changes.
