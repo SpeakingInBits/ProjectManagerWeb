@@ -21,8 +21,12 @@ namespace ProjectManagerWeb.E2ETests;
 /// </code>
 /// </summary>
 [Trait("Category", "Screenshots")]
-public class ScreenshotGenerator(BrowserFixture fixture) : IClassFixture<BrowserFixture>
+public class ScreenshotGenerator
 {
+    // Started only when screenshots are wanted (not as a class fixture): CI runs this test
+    // in its non-browser step, before Chromium is installed, where it must not launch one.
+    private BrowserFixture fixture = null!;
+
     private const string Owner = FakeGitHub.InstallationOwner;
     private const int Software = 1, Car = 2, Home = 3;
 
@@ -38,6 +42,20 @@ public class ScreenshotGenerator(BrowserFixture fixture) : IClassFixture<Browser
         }
         Directory.CreateDirectory(outputDir);
 
+        fixture = new BrowserFixture();
+        await fixture.InitializeAsync();
+        try
+        {
+            await CaptureAsync(outputDir);
+        }
+        finally
+        {
+            await fixture.DisposeAsync();
+        }
+    }
+
+    private async Task CaptureAsync(string outputDir)
+    {
         var ids = await SeedAsync();
 
         var page = await fixture.NewPageAsync(login: "sample-user");
