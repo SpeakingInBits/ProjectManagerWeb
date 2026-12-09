@@ -30,7 +30,25 @@ public class GitHubAppOptions
     /// <summary>Active projects with no pushes for this many days are flagged as stale.</summary>
     public int StaleProjectDays { get; set; } = 180;
 
+    /// <summary>
+    /// The GitHub App's webhook secret. Secret. When set (with sync configured), GitHub's
+    /// webhook deliveries refresh a repo as soon as it changes. Optional.
+    /// </summary>
+    public string? WebhookSecret { get; set; }
+
+    /// <summary>Wait this long after a delivery so a burst for one push is fetched once.</summary>
+    public double WebhookDelaySeconds { get; set; } = 5;
+
     public bool SyncConfigured => !string.IsNullOrWhiteSpace(PrivateKey) || !string.IsNullOrWhiteSpace(PrivateKeyPath);
+
+    /// <summary>
+    /// Webhooks are on when sync is configured and the secret is set. A Key Vault reference
+    /// App Service couldn't resolve counts as unset, so a missing secret only turns them off.
+    /// </summary>
+    public bool WebhooksConfigured =>
+        SyncConfigured
+        && !string.IsNullOrWhiteSpace(WebhookSecret)
+        && !GitHubAppOptionsValidator.IsUnresolvedKeyVaultReference(WebhookSecret);
 
     /// <summary>The PEM text, from PrivateKey or PrivateKeyPath. Null when sync isn't configured.</summary>
     public string? ReadPrivateKeyPem()
@@ -91,6 +109,11 @@ public class GitHubAppOptionsValidator : IValidateOptions<GitHubAppOptions>
         if (options.StalePullRequestDays < 1)
         {
             failures.Add("GitHub:StalePullRequestDays must be at least 1.");
+        }
+
+        if (options.WebhookDelaySeconds is < 0 or > 300)
+        {
+            failures.Add("GitHub:WebhookDelaySeconds must be between 0 and 300.");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);

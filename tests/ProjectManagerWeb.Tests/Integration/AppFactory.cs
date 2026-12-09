@@ -42,6 +42,9 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
         MultipleActiveResultSets = true,
     }.ConnectionString;
 
+    /// <summary>The webhook secret the app is configured with; sign test deliveries with it.</summary>
+    public const string WebhookSecret = "test-webhook-secret";
+
     /// <summary>The fake api.github.com every GitHub call goes to.</summary>
     public FakeGitHub GitHub { get; } = new();
 
@@ -56,6 +59,8 @@ public class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             builder.UseSetting("GitHub:PrivateKey", key.ExportRSAPrivateKeyPem());
         }
+        builder.UseSetting("GitHub:WebhookSecret", WebhookSecret);
+        builder.UseSetting("GitHub:WebhookDelaySeconds", "0");
 
         builder.ConfigureTestServices(services =>
         {

@@ -1,4 +1,4 @@
-// The web app on the shared plan. Settings that aren't secret are set here; the two
+// The web app on the shared plan. Settings that aren't secret are set here; the
 // secrets are Key Vault references the platform resolves with the app's managed identity.
 param location string
 param appName string
@@ -63,6 +63,11 @@ resource site 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'GitHub__PrivateKey'
           value: '@Microsoft.KeyVault(VaultName=${keyVaultName};SecretName=GitHub-PrivateKey)'
+        }
+        {
+          // Optional: until this secret exists in Key Vault, webhooks are simply off.
+          name: 'GitHub__WebhookSecret'
+          value: '@Microsoft.KeyVault(VaultName=${keyVaultName};SecretName=GitHub-WebhookSecret)'
         }
         {
           name: 'App__TimeZone'
