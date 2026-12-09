@@ -45,6 +45,10 @@ public class GitHubAuthOptionsValidator : IValidateOptions<GitHubAuthOptions>
         {
             failures.Add($"GitHub:ClientSecret is missing. {Help}");
         }
+        else if (GitHub.GitHubAppOptionsValidator.IsUnresolvedKeyVaultReference(options.ClientSecret))
+        {
+            failures.Add(GitHub.GitHubAppOptionsValidator.UnresolvedKeyVaultReferenceMessage("GitHub:ClientSecret"));
+        }
 
         if (options.AllowedUserIds.Count == 0)
         {

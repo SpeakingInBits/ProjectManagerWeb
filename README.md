@@ -48,6 +48,14 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 - **Upgrade campaigns complete themselves:** a project's task is marked done, with the commit noted, as soon as a code scan shows every .NET target at the target version or later. Projects already there can't be added.
 - Active campaigns show on the dashboard, and campaign tasks carry a badge linking back to the campaign.
 
+### Hosting on Azure
+- Runs on Azure App Service (Linux) with Azure SQL (free offer) and Key Vault, all defined in Bicep (`infra/`).
+- No passwords or stored credentials:
+  - the app reaches SQL with its managed identity;
+  - its GitHub App secrets are Key Vault references;
+  - GitHub Actions deploys `main` by signing in to Azure with OIDC.
+- The App Service plan sits in a shared resource group, so more sites can be added to it later.
+
 ### Sign-in and access
 - GitHub sign-in only, limited to an allow-list of numeric GitHub user IDs (IDs can't be renamed and reused like usernames).
 - The allow-list is checked at sign-in and on every request, including Blazor's live connection.
@@ -55,11 +63,7 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 
 ## Roadmap
 
-1. **Azure deployment.**
-   - **Hosting:** App Service and Azure SQL (free offer), with a managed identity so there's no database password.
-   - **Secrets and deploys:** the app's secrets in Key Vault. GitHub Actions deploys with OIDC, so no Azure secret is stored in GitHub.
-   - **For forks:** infrastructure as code (Bicep / `azd up`), so anyone who forks it can deploy their own copy.
-2. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
+1. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
 
 **Later**
 - Recurring tasks for things that expire or come due: domain renewals, certificates, expiring tokens, Azure credits, car registration, oil changes.
@@ -71,6 +75,8 @@ See [docs/setup.md](docs/setup.md). In short:
 1. Create a GitHub App.
 2. Put its client ID and secret and your numeric GitHub user ID into user-secrets, then `dotnet run`.
 3. To turn on GitHub sync, add the app's private key, give it the read-only permissions listed in the setup guide, and install it on your accounts.
+
+To host it on Azure (App Service, Azure SQL and Key Vault, deployed by GitHub Actions), see [docs/deploy.md](docs/deploy.md).
 
 ## Development
 
