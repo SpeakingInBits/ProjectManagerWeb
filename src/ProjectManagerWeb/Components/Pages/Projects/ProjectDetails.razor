@@ -264,7 +264,7 @@ else
         now = TimeProvider.GetUtcNow();
         project = await db.Projects
             .Include(p => p.Area)
-            .Include(p => p.Tasks)
+            .Include(p => p.Tasks).ThenInclude(t => t.Campaign)
             .Include(p => p.RepoSnapshot).ThenInclude(s => s!.Items)
             .AsSplitQuery()
             .AsNoTracking()

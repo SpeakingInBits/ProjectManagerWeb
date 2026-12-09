@@ -74,6 +74,28 @@ else
         </section>
     </div>
 
+    @if (summary.Campaigns.Count > 0)
+    {
+        <section class="mt-5">
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="h5">Campaigns</h2>
+                <a class="small" href="campaigns">All campaigns</a>
+            </div>
+            <ul class="list-group">
+                @foreach (var campaign in summary.Campaigns)
+                {
+                    <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2" @key="campaign.Id">
+                        <div>
+                            <a href="campaigns/@campaign.Id">@campaign.Name</a>
+                            <DueBadge Today="today" DueDate="campaign.DueDate" />
+                        </div>
+                        <div class="col-sm-4"><CampaignProgress Done="campaign.Done" Total="campaign.Total" /></div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
     @if (summary.GitHub is { } gitHub)
     {
         <section class="mt-5">
@@ -165,6 +187,24 @@ else
                     <StatCard Label="No Dependabot config" Value="gitHub.NoDependabot" />
                 </div>
 
+                @if (gitHub.OutOfSupport > 0 || gitHub.LocalSecrets > 0)
+                {
+                    <p class="small">
+                        @if (gitHub.OutOfSupport > 0)
+                        {
+                            <a href="campaigns/new?select=out-of-support">Start an upgrade campaign for the out-of-support projects</a>
+                        }
+                        @if (gitHub.OutOfSupport > 0 && gitHub.LocalSecrets > 0)
+                        {
+                            <span> · </span>
+                        }
+                        @if (gitHub.LocalSecrets > 0)
+                        {
+                            <a href="campaigns/new?select=user-secrets">Start a campaign to move user-secrets to Key Vault</a>
+                        }
+                    </p>
+                }
+
                 @if (gitHub.FrameworkRows.Count > 0)
                 {
                     <div class="table-responsive mb-3">
@@ -244,6 +284,7 @@ else
         var attention = await db.Tasks
             .Where(t => t.CompletedAt == null && t.DueDate != null && t.DueDate <= soon)
             .Include(t => t.Project).ThenInclude(p => p!.Area)
+            .Include(t => t.Campaign)
             .AsNoTracking()
             .ToListAsync();
 
@@ -268,6 +309,11 @@ else
             ActiveProjectCount: projects.Count,
             Attention: ProjectTaskService.InWorkOrder(attention).ToList(),
             Projects: projects,
+            Campaigns: await db.Campaigns
+                .Where(c => c.Tasks.Any(t => t.CompletedAt == null))
+                .OrderBy(c => c.DueDate == null).ThenBy(c => c.DueDate).ThenBy(c => c.Name)
+                .Select(c => new CampaignSummary(c.Id, c.Name, c.DueDate, c.Tasks.Count(t => t.CompletedAt != null), c.Tasks.Count))
+                .ToListAsync(),
             GitHub: await LoadGitHubAsync(db));
     }
 
@@ -380,6 +426,8 @@ else
 
     private sealed record SyncProblem(int ProjectId, string ProjectName, string Error);
 
+    private sealed record CampaignSummary(int Id, string Name, DateOnly? DueDate, int Done, int Total);
+
     private sealed record HealthRow(int ProjectId, string ProjectName, IReadOnlyList<HealthItem> Items);
 
     private sealed record FrameworkRow(int ProjectId, string ProjectName, SupportStatus Worst, IReadOnlyList<FrameworkAssessment> Frameworks);
@@ -413,5 +461,6 @@ else
         int ActiveProjectCount,
         IReadOnlyList<ProjectTask> Attention,
         IReadOnlyList<ProjectSummary> Projects,
+        IReadOnlyList<CampaignSummary> Campaigns,
         GitHubSummary? GitHub);
 }

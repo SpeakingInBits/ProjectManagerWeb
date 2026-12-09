@@ -28,6 +28,7 @@ builder.Services.Configure<AppOptions>(builder.Configuration.GetSection(AppOptio
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AppClock>();
 builder.Services.AddScoped<ProjectTaskService>();
+builder.Services.AddSingleton<CampaignService>();
 
 // GitHub sync (optional): reads repo data as the GitHub App. See docs/setup.md.
 builder.Services.AddOptions<GitHubAppOptions>()

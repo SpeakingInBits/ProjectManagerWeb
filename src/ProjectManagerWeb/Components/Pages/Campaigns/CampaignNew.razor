@@ -1,0 +1,280 @@
+@page "/campaigns/new"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject CampaignService Campaigns
+@inject DotNetReleaseService DotNetReleases
+@inject AppClock Clock
+@inject NavigationManager Navigation
+
+<PageTitle>New campaign</PageTitle>
+
+<h1 class="mb-3">New campaign</h1>
+
+@if (projects is null)
+{
+    <p><em>Loading…</em></p>
+}
+else
+{
+    <EditForm Model="form" OnValidSubmit="CreateAsync" FormName="campaign-new">
+        <DataAnnotationsValidator />
+
+        <div class="row g-3 mb-3 col-lg-10">
+            <div class="col-md-6">
+                <label class="form-label" for="name">Name</label>
+                <InputText id="name" class="form-control" @bind-Value="form.Name" />
+                <ValidationMessage For="() => form.Name" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="kind">Goal</label>
+                <InputSelect id="kind" class="form-select" @bind-Value="form.Kind" @bind-Value:after="SuggestTitle">
+                    <option value="@CampaignKind.UpgradeTargetFramework">Upgrade .NET</option>
+                    <option value="@CampaignKind.General">General</option>
+                </InputSelect>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="due">Due date</label>
+                <InputDate id="due" class="form-control" @bind-Value="form.DueDate" />
+            </div>
+
+            @if (form.Kind == CampaignKind.UpgradeTargetFramework)
+            {
+                <div class="col-md-3">
+                    <label class="form-label" for="target">Target framework</label>
+                    <InputText id="target" class="form-control" placeholder="net11.0" @bind-Value="form.TargetFramework" @bind-Value:after="SuggestTitle" />
+                    <ValidationMessage For="() => form.TargetFramework" />
+                </div>
+            }
+            <div class="@(form.Kind == CampaignKind.UpgradeTargetFramework ? "col-md-6" : "col-md-9")">
+                <label class="form-label" for="task-title">Task added to each project</label>
+                <InputText id="task-title" class="form-control" @bind-Value="form.TaskTitle" @bind-Value:after="() => titleEdited = true" />
+                <ValidationMessage For="() => form.TaskTitle" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="priority">Task priority</label>
+                <InputSelect id="priority" class="form-select" @bind-Value="form.Priority">
+                    @foreach (var priority in Enum.GetValues<TaskPriority>())
+                    {
+                        <option value="@priority">@priority</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="description">Description <span class="text-body-secondary">(optional)</span></label>
+                <InputTextArea id="description" class="form-control" rows="2" @bind-Value="form.Description" />
+            </div>
+        </div>
+
+        <h2 class="h5 mt-4">Projects</h2>
+        @if (form.Kind == CampaignKind.UpgradeTargetFramework)
+        {
+            <p class="small text-body-secondary">
+                Each project's task completes itself when a code scan shows every .NET target at @(TargetOrPlaceholder) or later.
+                Projects already there can't be added.
+            </p>
+        }
+
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            @if (form.Kind == CampaignKind.UpgradeTargetFramework)
+            {
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="SelectBelowTarget">Below the target</button>
+            }
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SelectWhere(p => p.Support == SupportStatus.OutOfSupport)">On out-of-support .NET</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SelectWhere(p => p.Support == SupportStatus.EndingSoon)">.NET support ending soon</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SelectWhere(p => p.SecretsLocalOnly)">Secrets only in user-secrets</button>
+            <button type="button" class="btn btn-sm btn-link" @onclick="() => selected.Clear()">Clear</button>
+        </div>
+
+        <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th style="width: 2rem;"><span class="visually-hidden">Include</span></th>
+                        <th>Project</th>
+                        <th>Area</th>
+                        <th>Frameworks</th>
+                        <th>Secrets</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var project in projects)
+                    {
+                        var alreadyThere = AlreadyOnTarget(project);
+                        <tr @key="project.Id" class="@(alreadyThere ? "text-body-secondary" : "")">
+                            <td>
+                                <input type="checkbox" class="form-check-input" id="project-@project.Id"
+                                       disabled="@alreadyThere" checked="@(!alreadyThere && selected.Contains(project.Id))"
+                                       @onchange="e => Toggle(project.Id, (bool)e.Value!)" />
+                            </td>
+                            <td>
+                                <label for="project-@project.Id">@project.Name</label>
+                                @if (alreadyThere)
+                                {
+                                    <span class="badge text-bg-success ms-1">Already on @form.TargetFramework</span>
+                                }
+                            </td>
+                            <td>@project.AreaName</td>
+                            <td>
+                                @foreach (var framework in project.Frameworks)
+                                {
+                                    <span class="badge @FrameworkSupport.BadgeClass(framework.Status) me-1" title="@framework.Description">@framework.TargetFramework</span>
+                                }
+                                @if (!project.Scanned)
+                                {
+                                    <span class="small text-body-secondary">not scanned</span>
+                                }
+                                else if (project.TargetFrameworks.Count == 0)
+                                {
+                                    <span class="small text-body-secondary">no .NET projects</span>
+                                }
+                            </td>
+                            <td class="small">@project.SecretsLabel</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@(saving || SelectedCount == 0)">
+            Create campaign with @SelectedCount @(SelectedCount == 1 ? "project" : "projects")
+        </button>
+        <a class="btn btn-link" href="campaigns">Cancel</a>
+    </EditForm>
+}
+
+@code {
+    /// <summary>Pre-selects projects: "out-of-support", "ending-soon" or "user-secrets".</summary>
+    [SupplyParameterFromQuery(Name = "select")]
+    private string? Preset { get; set; }
+
+    private readonly CampaignForm form = new()
+    {
+        Name = ".NET 11 upgrade",
+        TargetFramework = "net11.0",
+        TaskTitle = "Upgrade to net11.0",
+    };
+
+    private readonly HashSet<int> selected = [];
+    private List<Candidate>? projects;
+    private bool titleEdited;
+    private bool saving;
+
+    private string TargetOrPlaceholder => string.IsNullOrWhiteSpace(form.TargetFramework) ? "the target" : form.TargetFramework.Trim();
+
+    private int SelectedCount => projects?.Count(p => selected.Contains(p.Id) && !AlreadyOnTarget(p)) ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = Clock.Today;
+        var channels = await DotNetReleases.GetChannelsAsync();
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var loaded = await db.Projects
+            .Where(p => p.Status == ProjectStatus.Active || p.Status == ProjectStatus.OnHold)
+            .Include(p => p.Area)
+            .Include(p => p.RepoSnapshot)
+            .AsNoTracking()
+            .OrderBy(p => p.Area!.SortOrder).ThenBy(p => p.Name)
+            .ToListAsync();
+
+        projects = loaded.Select(p =>
+        {
+            var tfms = p.RepoSnapshot?.TargetFrameworkList ?? [];
+            var assessments = tfms.Select(t => FrameworkSupport.Assess(t, channels, today)).ToList();
+            var secrets = ProjectMaintenance.Secrets(p, p.RepoSnapshot);
+            return new Candidate(
+                p.Id,
+                p.Name,
+                p.Area?.Name ?? "",
+                p.RepoSnapshot?.ScannedCommit is not null,
+                tfms,
+                assessments,
+                assessments.Count == 0 ? SupportStatus.NotApplicable : FrameworkSupport.Worst(assessments),
+                secrets?.Label ?? "",
+                secrets?.IsLocalOnly == true);
+        }).ToList();
+
+        switch (Preset)
+        {
+            case "out-of-support":
+                SelectWhere(p => p.Support == SupportStatus.OutOfSupport);
+                break;
+            case "ending-soon":
+                SelectWhere(p => p.Support == SupportStatus.EndingSoon);
+                break;
+            case "user-secrets":
+                form.Kind = CampaignKind.General;
+                form.Name = "Move secrets to Key Vault";
+                form.TaskTitle = "Move secrets from user-secrets to Azure Key Vault";
+                titleEdited = true;
+                SelectWhere(p => p.SecretsLocalOnly);
+                break;
+        }
+    }
+
+    private bool AlreadyOnTarget(Candidate project) =>
+        form.Kind == CampaignKind.UpgradeTargetFramework
+        && FrameworkSupport.IsUpgradeTarget(form.TargetFramework)
+        && FrameworkSupport.MeetsTarget(project.TargetFrameworks, form.TargetFramework!);
+
+    private void SelectBelowTarget() =>
+        SelectWhere(p => p.Scanned && p.TargetFrameworks.Any(t => FrameworkSupport.ChannelFor(t) is not null) && !AlreadyOnTarget(p));
+
+    private void SelectWhere(Func<Candidate, bool> predicate)
+    {
+        foreach (var project in projects!.Where(predicate))
+        {
+            selected.Add(project.Id);
+        }
+    }
+
+    private void Toggle(int projectId, bool isChecked)
+    {
+        if (isChecked)
+        {
+            selected.Add(projectId);
+        }
+        else
+        {
+            selected.Remove(projectId);
+        }
+    }
+
+    /// <summary>Keeps the task title in step with the goal until the user edits it.</summary>
+    private void SuggestTitle()
+    {
+        if (titleEdited)
+        {
+            return;
+        }
+
+        form.TaskTitle = form.Kind == CampaignKind.UpgradeTargetFramework && !string.IsNullOrWhiteSpace(form.TargetFramework)
+            ? $"Upgrade to {form.TargetFramework.Trim()}"
+            : form.Name;
+    }
+
+    private async Task CreateAsync()
+    {
+        saving = true;
+        try
+        {
+            var projectIds = projects!.Where(p => selected.Contains(p.Id) && !AlreadyOnTarget(p)).Select(p => p.Id).ToList();
+            var id = await Campaigns.CreateAsync(form.ToCampaign(), form.TaskTitle, form.Priority, projectIds);
+            Navigation.NavigateTo($"campaigns/{id}");
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private sealed record Candidate(
+        int Id,
+        string Name,
+        string AreaName,
+        bool Scanned,
+        IReadOnlyList<string> TargetFrameworks,
+        IReadOnlyList<FrameworkAssessment> Frameworks,
+        SupportStatus Support,
+        string SecretsLabel,
+        bool SecretsLocalOnly);
+}

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using ProjectManagerWeb.Auth;
 using ProjectManagerWeb.Data;
 using ProjectManagerWeb.Domain;
+using ProjectManagerWeb.Services;
 
 namespace ProjectManagerWeb.GitHub;
 
@@ -16,6 +17,7 @@ public class GitHubSyncService(
     GitHubAppClient gitHub,
     RepoHealthReader healthReader,
     RepoScanner scanner,
+    CampaignService campaigns,
     IDbContextFactory<AppDbContext> dbFactory,
     IOptionsMonitor<GitHubAuthOptions> authOptions,
     IOptions<GitHubAppOptions> appOptions,
@@ -212,7 +214,11 @@ public class GitHubSyncService(
                     var (scan, error) = await scanner.ScanAsync(installationId, results[i].Repo, results[i].Data!.HeadCommit!, ct);
                     if (scan is not null)
                     {
-                        await SaveScanAsync(projectId, scan, startedAt, ct);
+                        if (await SaveScanAsync(projectId, scan, startedAt, ct))
+                        {
+                            // An upgrade campaign's task is done once the scan shows the target.
+                            await campaigns.CompleteUpgradeTasksAsync(projectId, ct);
+                        }
                     }
                     else
                     {

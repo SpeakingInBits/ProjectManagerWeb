@@ -70,6 +70,7 @@ else
 
         var results = await query
             .Include(t => t.Project).ThenInclude(p => p!.Area)
+            .Include(t => t.Campaign)
             .AsNoTracking()
             .ToListAsync();
 
