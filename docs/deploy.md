@@ -125,10 +125,10 @@ Every push to `main` deploys. To deploy now:
 gh workflow run deploy.yml --repo SpeakingInBits/ProjectManagerWeb
 ```
 
-Then restart the app once, so it picks up the Key Vault secrets you added after it was created:
+The app was created before its secrets existed, and App Service caches what it found then. A restart doesn't re-read Key Vault references; a configuration change does. So re-run the deployment command from step 2 once, after step 3. It changes nothing else:
 
 ```powershell
-az webapp restart --resource-group rg-speakinginbits-web --name <appName>
+az deployment sub create --name projectmanager --location westus2 --template-file infra/main.bicep --parameters infra/main.local.bicepparam --query properties.outputs
 ```
 
 Open `https://<appName>.azurewebsites.net`. You should be sent to GitHub to sign in, then land on the dashboard. The first load after the database has been idle can take up to a minute while Azure SQL resumes.
@@ -136,7 +136,10 @@ Open `https://<appName>.azurewebsites.net`. You should be sent to GitHub to sign
 ## Troubleshooting
 
 - **Logs:** `az webapp log tail --resource-group rg-speakinginbits-web --name <appName>`.
-- **Key Vault references:** in the portal, open the web app's **Environment variables**. Each Key Vault reference should show a green check.
+- **Key Vault references:** in the portal, open the web app's **Environment variables**. Each Key Vault reference should show a green check. A green check means App Service can read the secret *now*; the app may still hold a value cached before the secret existed. Re-run the deployment command to refresh it.
+- **"The GitHub App private key isn't a valid PEM private key"** at startup: usually that stale cached value. Re-run the deployment command. If it persists, check the secret was stored as described in step 3.
+- **The site doesn't start within 10 minutes after a deploy:** read the startup log with `az webapp log startup show --resource-group rg-speakinginbits-web --name <appName>`.
+- **Deploying a zip by hand from Windows:** Windows PowerShell's `Compress-Archive` writes backslashes into zip paths, and Linux App Service rejects that zip (Kudu returns 400). The deploy workflow doesn't have this problem.
 - **"Login failed for user '<token-identified principal>'":** step 4 hasn't been done, or used a different name than the app.
 
 ## Adding another site to the shared plan

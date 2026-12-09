@@ -46,9 +46,11 @@ resource site 'Microsoft.Web/sites@2023-12-01' = {
           value: 'true'
         }
         {
-          // Passwordless: the app signs in to SQL with its managed identity.
+          // Passwordless: the app signs in to SQL with its managed identity. The longer
+          // timeout covers a cold start (getting the first identity token) and a paused
+          // serverless database resuming, which can each take most of a minute.
           name: 'ConnectionStrings__Default'
-          value: 'Server=tcp:${sqlServerFqdn},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;Encrypt=True;'
+          value: 'Server=tcp:${sqlServerFqdn},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;Encrypt=True;Connect Timeout=60;'
         }
         {
           name: 'GitHub__ClientId'
