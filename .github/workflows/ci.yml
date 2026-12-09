@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v5
@@ -53,4 +53,12 @@ jobs:
         run: dotnet build ProjectManagerWeb.slnx --no-restore --configuration Release
 
       - name: Test
-        run: dotnet test ProjectManagerWeb.slnx --no-build --configuration Release --logger "console;verbosity=normal"
+        run: dotnet test ProjectManagerWeb.slnx --no-build --configuration Release --filter "Category!=E2E" --logger "console;verbosity=normal"
+
+      # Browser tests: headless Chromium only, plus the system libraries it needs.
+      - name: Install Playwright Chromium
+        run: pwsh tests/ProjectManagerWeb.E2ETests/bin/Release/net11.0/playwright.ps1 install --with-deps --only-shell chromium
+
+      - name: E2E tests
+        timeout-minutes: 8
+        run: dotnet test tests/ProjectManagerWeb.E2ETests --no-build --configuration Release --filter "Category=E2E" --logger "console;verbosity=normal"
