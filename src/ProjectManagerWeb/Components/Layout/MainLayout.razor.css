@@ -1,15 +1,36 @@
+/* Safe areas: installed on a phone (standalone, with iOS's translucent status bar) the
+   page runs under the status bar, the notch and the home indicator. env() is 0 elsewhere. */
 .page {
     position: relative;
     display: flex;
     flex-direction: column;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
 }
+
+    /* Keeps the status bar dark (and its text readable) while the page scrolls beneath it. */
+    .page::before {
+        content: "";
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: env(safe-area-inset-top);
+        background-color: rgb(5, 39, 103);
+        z-index: 1030;
+    }
 
 main {
     flex: 1;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
 }
 
 .sidebar {
+    position: relative;
     background-image: linear-gradient(180deg, rgb(5, 39, 103) 0%, #3a0647 70%);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
 }
 
 .top-row {
@@ -51,16 +72,21 @@ main {
         flex-direction: row;
     }
 
+    main {
+        padding-left: 0;
+    }
+
     .sidebar {
-        width: 250px;
-        height: 100vh;
+        width: calc(250px + env(safe-area-inset-left));
+        height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         position: sticky;
-        top: 0;
+        top: env(safe-area-inset-top);
+        padding-right: 0;
     }
 
     .top-row {
         position: sticky;
-        top: 0;
+        top: env(safe-area-inset-top);
         z-index: 1;
     }
 
@@ -84,7 +110,7 @@ main {
     box-sizing: border-box;
     display: none;
     left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    padding: 0.6rem 1.25rem calc(0.7rem + env(safe-area-inset-bottom)) 1.25rem;
     position: fixed;
     width: 100%;
     z-index: 1000;

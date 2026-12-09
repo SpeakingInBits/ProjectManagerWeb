@@ -65,6 +65,9 @@ More screenshots, with sample data: [docs/screenshots.md](docs/screenshots.md).
   - GitHub Actions deploys `main` by signing in to Azure with OIDC.
 - The App Service plan sits in a shared resource group, so more sites can be added to it later.
 
+### On your phone
+- **Installable app (PWA):** add it to your home screen from Chrome on Android or Safari on iOS and it opens full screen, with its own icon, and lays out around the notch. With no network it shows an offline page instead of a browser error. See [docs/setup.md](docs/setup.md#7-install-it-on-your-phone-optional).
+
 ### Sign-in and access
 - GitHub sign-in only, limited to an allow-list of numeric GitHub user IDs (IDs can't be renamed and reused like usernames).
 - The allow-list is checked at sign-in and on every request, including Blazor's live connection.
