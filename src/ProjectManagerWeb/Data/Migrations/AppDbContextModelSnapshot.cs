@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209042620_Campaigns";
+    public override string LastMigrationId => "20261209164431_RecurringTasks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -188,6 +188,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(4000)
                     .HasColumnType("nvarchar(4000)");
 
+                b.Property<int?>("PreviousTaskId")
+                    .HasColumnType("int");
+
                 b.Property<string>("Priority")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -195,6 +198,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("ProjectId")
                     .HasColumnType("int");
+
+                b.Property<int?>("RepeatAnchorDay")
+                    .HasColumnType("int");
+
+                b.Property<int>("RepeatEvery")
+                    .HasColumnType("int");
+
+                b.Property<string>("RepeatFrom")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<string>("RepeatUnit")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
 
                 b.Property<string>("Title")
                     .IsRequired()
@@ -204,6 +222,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("CampaignId");
+
+                b.HasIndex("PreviousTaskId");
 
                 b.HasIndex("ProjectId");
 

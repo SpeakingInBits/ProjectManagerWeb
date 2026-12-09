@@ -84,6 +84,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             task.ToTable("Tasks");
             task.Property(t => t.Priority).HasConversion<string>().HasMaxLength(20);
+            task.Property(t => t.RepeatUnit).HasConversion<string>().HasMaxLength(20);
+            task.Property(t => t.RepeatFrom).HasConversion<string>().HasMaxLength(20);
+
+            // A plain column, not a foreign key: deleting an occurrence must not be blocked
+            // by, or cascade to, the one after it.
+            task.HasIndex(t => t.PreviousTaskId);
 
             task.HasOne(t => t.Project)
                 .WithMany(p => p.Tasks)
