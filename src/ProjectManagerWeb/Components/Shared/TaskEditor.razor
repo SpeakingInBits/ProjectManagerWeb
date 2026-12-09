@@ -27,6 +27,37 @@
                 </div>
             </div>
 
+            <div class="row g-2 mb-2">
+                <div class="col-sm-4">
+                    <label class="form-label" for="task-repeat">Repeat</label>
+                    <InputSelect id="task-repeat" class="form-select" @bind-Value="Model.RepeatUnit">
+                        <option value="">Doesn't repeat</option>
+                        @foreach (var unit in Enum.GetValues<RepeatUnit>())
+                        {
+                            <option value="@unit">@(unit.ToString().ToLowerInvariant())s</option>
+                        }
+                    </InputSelect>
+                </div>
+                @if (Model.RepeatUnit is not null)
+                {
+                    <div class="col-sm-3">
+                        <label class="form-label" for="task-repeat-every">Every</label>
+                        <InputNumber id="task-repeat-every" class="form-control" min="1" max="@Recurrence.MaxEvery" @bind-Value="Model.RepeatEvery" />
+                    </div>
+                    <div class="col-sm-5">
+                        <label class="form-label" for="task-repeat-from">Counted from</label>
+                        <InputSelect id="task-repeat-from" class="form-select" @bind-Value="Model.RepeatFrom">
+                            <option value="@RepeatFrom.DueDate">the due date (fixed schedule)</option>
+                            <option value="@RepeatFrom.Completion">when it's done (movable)</option>
+                        </InputSelect>
+                    </div>
+                    <div class="col-12 form-text">
+                        @Recurrence.Describe(Model.RepeatUnit.Value, Math.Clamp(Model.RepeatEvery, 1, Recurrence.MaxEvery), Model.RepeatFrom).
+                        Completing it adds the next one.
+                    </div>
+                }
+            </div>
+
             <div class="mb-3">
                 <label class="form-label" for="task-notes">Notes</label>
                 <InputTextArea id="task-notes" class="form-control" rows="3" @bind-Value="Model.Notes" />

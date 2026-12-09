@@ -9,8 +9,26 @@ public enum TaskPriority
     High,
 }
 
+public enum RepeatUnit
+{
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+public enum RepeatFrom
+{
+    /// <summary>A fixed schedule: the next date counts from the previous due date.</summary>
+    DueDate,
+
+    /// <summary>Movable: the next date counts from the day the task was completed.</summary>
+    Completion,
+}
+
 /// <summary>
-/// A to-do item that belongs to a project, optionally with a due date.
+/// A to-do item that belongs to a project, optionally with a due date. A repeating task
+/// stays as history when completed, and a new task is added for the next occurrence.
 /// </summary>
 public class ProjectTask
 {
@@ -38,5 +56,27 @@ public class ProjectTask
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>How the task repeats; null when it doesn't.</summary>
+    public RepeatUnit? RepeatUnit { get; set; }
+
+    /// <summary>Repeat every this many units (1 or more).</summary>
+    public int RepeatEvery { get; set; } = 1;
+
+    public RepeatFrom RepeatFrom { get; set; } = RepeatFrom.DueDate;
+
+    /// <summary>
+    /// For monthly and yearly repeats, the day of the month the series falls on, so a
+    /// series on the 31st that hits Feb 28 goes back to Mar 31.
+    /// </summary>
+    public int? RepeatAnchorDay { get; set; }
+
+    /// <summary>
+    /// The occurrence this task was added after, when a repeating task was completed.
+    /// Marking that one not done again removes this one while it's still open.
+    /// </summary>
+    public int? PreviousTaskId { get; set; }
+
     public bool IsCompleted => CompletedAt is not null;
+
+    public bool Repeats => RepeatUnit is not null;
 }

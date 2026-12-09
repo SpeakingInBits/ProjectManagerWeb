@@ -14,6 +14,10 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 - **Areas** group projects (Software, Car and Home to start); add, rename, reorder and delete them.
 - **Projects** have a status (active, on hold, completed, archived), a description, and an optional link to a GitHub repo.
 - **Tasks** have due dates, priority and notes, and can be marked done from any list. The Tasks page lists every open task, soonest first.
+- **Repeating tasks** for things that come due again (renewals, certificates, car registration, oil changes): every N days, weeks, months or years.
+  - **Fixed schedule:** counted from the due date. Done late, the next date skips any that have already passed.
+  - **Movable:** counted from the day it's done, e.g. an oil change 3 months after the last one.
+  - Completing one keeps it as history and adds the next; marking it not done again takes the next one back. Monthly dates on the 31st fall on the last day of shorter months, then return to the 31st.
 
 ### Dashboard
 - Overdue and due-this-week tasks across every project, and active projects by area.
@@ -66,7 +70,6 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 1. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
 
 **Later**
-- Recurring tasks for things that expire or come due: domain renewals, certificates, expiring tokens, Azure credits, car registration, oil changes.
 - Export all projects and tasks as JSON.
 
 ## Getting started
