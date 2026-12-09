@@ -74,15 +74,18 @@ public sealed class BrowserFixture : IAsyncLifetime
     /// A new page whose every request (page loads, fetches and the Blazor websocket
     /// handshake) carries the test sign-in header for <paramref name="gitHubUserId"/>.
     /// </summary>
-    public async Task<IPage> NewPageAsync(long gitHubUserId = AppFactory.AllowedUserId)
+    public async Task<IPage> NewPageAsync(long gitHubUserId = AppFactory.AllowedUserId, string? login = null)
     {
+        var headers = new Dictionary<string, string> { [TestAuthHandler.HeaderName] = gitHubUserId.ToString() };
+        if (login is not null)
+        {
+            headers[TestAuthHandler.LoginHeaderName] = login;
+        }
+
         var context = await _browser!.NewContextAsync(new BrowserNewContextOptions
         {
             BaseURL = BaseUrl,
-            ExtraHTTPHeaders = new Dictionary<string, string>
-            {
-                [TestAuthHandler.HeaderName] = gitHubUserId.ToString(),
-            },
+            ExtraHTTPHeaders = headers,
         });
         context.SetDefaultTimeout(15_000);
         return await context.NewPageAsync();
