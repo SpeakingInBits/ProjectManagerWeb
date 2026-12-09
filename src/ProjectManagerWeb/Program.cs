@@ -86,7 +86,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
-// CSS, JS and images must load on the signed-out pages too.
+// CSS, JS and images must load on the signed-out pages too, and the installable-app files
+// (manifest.webmanifest, icons/, service-worker.js, offline.html) are fetched without the
+// sign-in cookie. This covers every file in wwwroot.
 app.MapStaticAssets().AllowAnonymous();
 app.MapAccountEndpoints();
 app.MapGitHubWebhook();

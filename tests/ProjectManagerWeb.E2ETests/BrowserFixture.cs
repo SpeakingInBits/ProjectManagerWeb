@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -22,6 +23,32 @@ public class KestrelAppFactory : AppFactory
         // assets (blazor.web.js, scoped CSS, .razor.js) as it does in Development. The
         // HTTP-only tests never fetch them; a browser does.
         builder.UseStaticWebAssets();
+        builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new OutageFilter(this)));
+    }
+
+    /// <summary>
+    /// While true, the server drops every connection without answering, so the browser's
+    /// requests (the service worker's included) fail as they would with no network.
+    /// Playwright's offline emulation doesn't reliably reach service workers (it does on
+    /// Windows, not on the Linux CI runner), so tests of offline behavior use this instead.
+    /// </summary>
+    public bool SimulateOutage { get; set; }
+
+    private sealed class OutageFilter(KestrelAppFactory factory) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nextMiddleware) =>
+            {
+                if (factory.SimulateOutage)
+                {
+                    context.Abort();
+                    return;
+                }
+                await nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 
     /// <summary>The address the app listens on, such as http://127.0.0.1:51234.</summary>

@@ -151,6 +151,21 @@ Deliveries are refused unless they're signed with the secret. Several deliveries
 same push arrive together, so the app waits `GitHub:WebhookDelaySeconds` (5 by default)
 and refreshes each repo once.
 
+## 7. Install it on your phone (optional)
+
+The app can be added to a phone's home screen, where it opens full screen like an app.
+Browsers only offer this over HTTPS (or on `localhost`), so use the hosted copy.
+
+- **Android (Chrome):** open the site, sign in, then choose **Install app** (or
+  **Add to Home screen**) from the ⋮ menu.
+- **iPhone/iPad (Safari):** open the site, sign in, then tap **Share** → **Add to Home Screen**.
+
+It still needs the server: with no network it shows a "You're offline" page and reloads
+when the connection returns. Nothing is stored for offline use. The files involved are
+`wwwroot/manifest.webmanifest`, `wwwroot/service-worker.js`, `wwwroot/offline.html` and
+the icons in `wwwroot/icons/`; bump `CACHE` in the service worker when the offline page
+changes.
+
 ## Tests
 
 ```powershell
