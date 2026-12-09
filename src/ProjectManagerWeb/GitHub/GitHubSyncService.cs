@@ -60,7 +60,17 @@ public class GitHubSyncService(
     /// Refreshes the given projects (all linked projects when null) now, however recent
     /// their data is, and rescans their code even if the commit hasn't changed.
     /// </summary>
-    public async Task<int> SyncNowAsync(IReadOnlyCollection<int>? projectIds, CancellationToken cancellationToken = default)
+    public Task<int> SyncNowAsync(IReadOnlyCollection<int>? projectIds, CancellationToken cancellationToken = default) =>
+        SyncLinkedAsync(projectIds, forceScan: true, cancellationToken);
+
+    /// <summary>
+    /// Refreshes the given projects now, however recent their data is, scanning their code
+    /// only if the default branch has a new commit. Used when a webhook says a repo changed.
+    /// </summary>
+    public Task<int> RefreshAsync(IReadOnlyCollection<int> projectIds, CancellationToken cancellationToken = default) =>
+        SyncLinkedAsync(projectIds, forceScan: false, cancellationToken);
+
+    private async Task<int> SyncLinkedAsync(IReadOnlyCollection<int>? projectIds, bool forceScan, CancellationToken cancellationToken)
     {
         if (!IsConfigured)
         {
@@ -80,7 +90,7 @@ public class GitHubSyncService(
             var projects = await query
                 .Select(p => new LinkedProject(p.Id, p.GitHubOwner!, p.GitHubRepo!))
                 .ToListAsync(cancellationToken);
-            return await SyncCoreAsync(projects, forceScan: true, cancellationToken);
+            return await SyncCoreAsync(projects, forceScan, cancellationToken);
         }
         finally
         {

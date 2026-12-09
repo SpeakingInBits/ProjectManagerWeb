@@ -138,7 +138,27 @@ az deployment sub create --name projectmanager --location westus2 --template-fil
 
 Open `https://<appName>.azurewebsites.net`. You should be sent to GitHub to sign in, then land on the dashboard. The first load after the database has been idle can take up to a minute while Azure SQL resumes.
 
+## 8. Turn on webhooks (optional)
+
+Webhooks let GitHub tell the site when a linked repo changes, so it refreshes within seconds. The template already points `GitHub:WebhookSecret` at a Key Vault secret named `GitHub-WebhookSecret`; until that secret exists, webhooks are off and everything else works.
+
+1. Make a secret and store it, using the `keyVaultName` output:
+
+   ```powershell
+   $kv = "<keyVaultName output>"
+   $secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+   az keyvault secret set --vault-name $kv --name GitHub-WebhookSecret --value $secret --output none
+   $secret
+   ```
+
+   Copy the printed value for the next step. You can also do this in [Azure Cloud Shell](https://shell.azure.com).
+2. Re-run the deployment command from step 2, so App Service reads the new secret.
+3. On the GitHub App's settings page, turn on the webhook with URL `https://<appName>.azurewebsites.net/github/webhook` and that secret, and subscribe to the events listed in [setup.md, step 6](setup.md#6-turn-on-webhooks-optional).
+4. On the app's **Advanced** tab, **Recent Deliveries** should show `200` for GitHub's first `ping`, then `202` for repo changes.
+
 ## Troubleshooting
+
+- **Webhook deliveries get `404`:** the site has no webhook secret. Check `GitHub-WebhookSecret` exists in Key Vault and its reference has a green check under the web app's **Environment variables**, then re-run the deployment command. **`401`:** the secret in Key Vault and the one on the GitHub App differ.
 
 - **Logs:** `az webapp log tail --resource-group rg-speakinginbits-web --name <appName>`.
 - **Key Vault references:** in the portal, open the web app's **Environment variables**. Each Key Vault reference should show a green check. A green check means App Service can read the secret *now*; the app may still hold a value cached before the secret existed. Re-run the deployment command to refresh it.

@@ -54,6 +54,10 @@ builder.Services.AddHttpClient(DotNetReleaseService.HttpClientName, client =>
 builder.Services.AddSingleton<DotNetReleaseService>();
 builder.Services.AddSingleton<GitHubSyncService>();
 
+// GitHub webhooks (optional): refresh a repo as soon as it changes. See docs/setup.md.
+builder.Services.AddSingleton<WebhookRefreshQueue>();
+builder.Services.AddHostedService<WebhookRefreshWorker>();
+
 var app = builder.Build();
 
 if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
@@ -85,6 +89,7 @@ app.UseAntiforgery();
 // CSS, JS and images must load on the signed-out pages too.
 app.MapStaticAssets().AllowAnonymous();
 app.MapAccountEndpoints();
+app.MapGitHubWebhook();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

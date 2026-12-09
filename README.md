@@ -30,6 +30,7 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 - Reads repos through a **read-only GitHub App**. It never needs write access.
 - **Import from GitHub** creates projects from the repos the app is installed on, across your personal account and organizations.
 - **Data:** open issues and pull requests are cached in the database. Pages show the cached copy instantly and refresh it in the background when it's more than 15 minutes old, and **Refresh from GitHub** fetches it now.
+- **Webhooks (optional):** on a hosted copy, GitHub tells the app when a linked repo changes (pushes, issues, pull requests, CI results, security alerts) and it refreshes that repo within seconds. Deliveries must be signed with the shared secret, and a burst for one push is fetched once. Refresh-on-view stays as the backstop.
 - **Order and errors:** saves are newer-only, so a slow, older fetch can never overwrite newer data. If GitHub can't be reached, the last good data stays, with the error shown next to it.
 
 ### Repo health
@@ -67,7 +68,7 @@ for yourself. Nothing account-specific is committed, so anyone can run their own
 
 ## Roadmap
 
-1. **GitHub webhooks.** Refresh a repo as soon as it changes (pushes, PRs, issues, check runs). Deliveries are verified by signature. Refresh-on-view stays as the backstop.
+Nothing planned right now.
 
 ## Getting started
 
