@@ -93,6 +93,10 @@ else
                                 {
                                     <span class="small text-body-secondary">not scanned</span>
                                 }
+                                else if (task.Project.RepoSnapshot.TargetFrameworkList.Count == 0)
+                                {
+                                    <span class="small text-body-secondary">no .NET projects</span>
+                                }
                             </td>
                         }
                         <td>
