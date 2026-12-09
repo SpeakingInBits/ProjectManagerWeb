@@ -49,6 +49,11 @@ Edit `infra/main.local.bicepparam` (it's git-ignored):
 - `appName`: lowercase letters, digits and hyphens. It becomes `https://<appName>.azurewebsites.net` and must be unique across Azure.
 - `adminObjectId` and `adminLogin`: from the command above.
 - `githubClientId`, and your numeric GitHub user ID(s) in `allowedGitHubUserIds`.
+- In a fork, `githubSubjectPrefix`: how GitHub names your repository when it signs in to Azure. Read it with the command below, using your fork's owner and name. Repositories with GitHub's immutable subjects include numeric IDs (`repo:owner@123/name@456`); if it doesn't match, the deploy fails to sign in with `AADSTS700213: No matching federated identity record found`.
+
+```powershell
+gh api repos/<owner>/<name>/actions/oidc/customization/sub --jq .sub_claim_prefix
+```
 
 ## 2. Create the resources
 

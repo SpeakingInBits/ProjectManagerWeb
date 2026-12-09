@@ -15,4 +15,4 @@ param allowedGitHubUserIds = [
 // param createPlan = true
 // param alwaysOn = true // false when using an existing F1 plan
 // param timeZone = 'America/Los_Angeles'
-// param githubRepository = 'SpeakingInBits/ProjectManagerWeb'
+// param githubSubjectPrefix = 'repo:SpeakingInBits@7307281/ProjectManagerWeb@1481595342' // set this in a fork; see docs/deploy.md
